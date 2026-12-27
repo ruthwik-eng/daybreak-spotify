@@ -1,0 +1,128 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock, patch
+
+import spotify_remote_agent as agent
+from google.api_core.exceptions import FailedPrecondition
+
+
+class CommandTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime.now(timezone.utc)
+        self.ref, self.sp = Mock(), Mock()
+        self.row = dict(status="sent", action="next", session="current", requestedAt=self.now)
+        self.ref.get.return_value = Mock(read_time=self.now, update_time=self.now,
+                                         to_dict=lambda: self.row)
+        self.ref.update.return_value.update_time = self.now
+
+    def dispatch(self):
+        agent.process_command(self.ref, "req", self.sp, session="current")
+
+    def test_claim_before_skip(self):
+        self.dispatch()
+        self.sp.next_track.assert_called_once_with()
+        self.sp.current_playback.assert_not_called()
+        states = [call.args[0]["status"] for call in self.ref.update.call_args_list]
+        self.assertEqual(states, ["received", "running", "success"])
+
+    def test_claim_race(self):
+        def conflict(*args, **kwargs):
+            self.row["status"] = "received"
+            raise FailedPrecondition("already claimed")
+        self.ref.update.side_effect = conflict
+        self.dispatch()
+        self.sp.next_track.assert_not_called()
+
+    def test_no_replay(self):
+        for row in [dict(status="success"), dict(status="running"), dict(session="old"),
+                    dict(requestedAt=None), dict(requestedAt=self.now - timedelta(seconds=46))]:
+            with patch.dict(self.row, row):
+                self.dispatch()
+        self.sp.next_track.assert_not_called()
+
+    def test_legacy_device(self):
+        self.row.update(requestId="req", action="set_volume", volumePercent=22)
+        agent.process_command(self.ref, "req", self.sp, legacy=True)
+        self.sp.volume.assert_called_once_with(22)
+        self.assertEqual(self.ref.update.call_args.args[0]["commandStatus"], "success")
+
+    def test_volume_is_not_overwritten_before_receipt(self):
+        self.row.update(requestId="req", action="set_volume", volumePercent=22)
+        with patch.object(agent.alarm, "_is_spotify_running", return_value=False):
+            status = agent.spotify_status(None)
+        agent.publish_legacy_status(self.ref, status)
+        self.assertNotIn("volumePercent", self.ref.update.call_args.args[0])
+        self.row.update(completedRequestId="req")
+        agent.publish_legacy_status(self.ref, status)
+        self.assertIn("volumePercent", self.ref.update.call_args.args[0])
+
+    def test_bad_controls(self):
+        for volume in (-1, True, 101):
+            with self.assertRaises(ValueError):
+                agent.execute_command(self.sp, "set_volume", dict(volumePercent=volume))
+        self.sp.current_playback.return_value = {"item":{"id":"a", "duration_ms":1200}}
+        with self.assertRaises(ValueError):
+            agent.execute_command(self.sp, "seek", dict(positionMs=900, trackId="b"))
+        self.sp.seek_track.assert_not_called()
+
+    def test_confirmed_seek(self):
+        self.sp.current_playback.return_value = {"item":{"id":"a", "duration_ms":1200},
+                                                "device":{"id":"pc"}}
+        agent.execute_command(self.sp, "seek", dict(positionMs=900, trackId="a"))
+        self.sp.seek_track.assert_called_once_with(900, device_id="pc")
+
+    def test_check_is_read_only(self):
+        agent.execute_command(self.sp, "check", {})
+        self.assertEqual([c[0] for c in self.sp.mock_calls], ["devices"])
+
+    @patch.object(agent.alarm, "_is_spotify_running", return_value=True)
+    def test_devices_while_playing(self, running):
+        pc = dict(id="pc", name="Laptop", type="Computer", is_active=True, volume_percent=47)
+        phone = dict(id="phone", name="Phone", type="Smartphone")
+        self.sp.current_playback.return_value = dict(device=pc, is_playing=True)
+        self.sp.devices.return_value = {"devices": [phone, pc, phone, None, {},
+                                                   dict(id="locked", is_restricted=True)]}
+        status = agent.spotify_status(self.sp)
+        self.assertEqual(status["activeDeviceId"], "pc")
+        self.assertEqual([d["id"] for d in status["devices"]], ["phone", "pc"])
+        self.sp.devices.side_effect = TimeoutError()
+        status = agent.spotify_status(self.sp)
+        self.assertTrue(status["deviceError"])
+        self.assertEqual(status["volumePercent"], 47)
+        self.assertTrue(status["spotifyApiReady"])
+
+    @patch.object(agent.alarm, "_is_spotify_running", return_value=False)
+    def test_no_guessing_active_device(self, running):
+        self.sp.current_playback.return_value = None
+        self.sp.devices.return_value = {"devices":[dict(id="phone",is_active=False)]}
+        status = agent.spotify_status(self.sp)
+        self.assertIsNone(status["activeDeviceId"])
+        self.assertEqual(len(status["devices"]),1)
+
+    @patch.object(agent.time, "sleep")
+    def test_confirm_transfer_once(self, sleep):
+        phone = dict(id="phone", name="Phone", is_active=False)
+        self.sp.devices.side_effect = [{"devices":[phone]}, {"devices":[phone]},
+                                       {"devices":[dict(phone,is_active=True)]}]
+        self.row.update(action="transfer",deviceId="phone")
+        self.dispatch()
+        self.sp.transfer_playback.assert_called_once_with(device_id="phone", force_play=False)
+        self.sp.start_playback.assert_not_called()
+        self.sp.volume.assert_not_called()
+        self.assertEqual(self.ref.update.call_args.args[0]["status"],"success")
+
+    @patch.object(agent.time, "sleep")
+    def test_unconfirmed_transfer_does_not_repeat(self, sleep):
+        self.sp.devices.return_value = {"devices":[dict(id="pc")]}
+        with self.assertRaises(agent.DeviceSwitchError):
+            agent.switch_device(self.sp,"pc")
+        self.sp.transfer_playback.assert_called_once_with(device_id="pc",force_play=False)
+
+    def test_restricted_missing_and_active_targets(self):
+        self.sp.devices.return_value = {"devices":[dict(id="tv",is_restricted=True),
+                                                   dict(id="laptop",is_active=True)]}
+        for target in ("tv","offline","",None):
+            with self.assertRaises(agent.DeviceSwitchError):
+                agent.switch_device(self.sp,target)
+        agent.switch_device(self.sp,"laptop")
+        self.sp.transfer_playback.assert_not_called()

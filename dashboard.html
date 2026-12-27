@@ -1,0 +1,1411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spotify Alarm Diagnostics Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-color: #080c14;
+            --card-bg: rgba(255, 255, 255, 0.02);
+            --card-border: rgba(255, 255, 255, 0.06);
+            --text-primary: #ffffff;
+            --text-secondary: #94a3b8;
+
+            --spotify-green: #1db954;
+            --spotify-green-glow: rgba(29, 185, 84, 0.15);
+            --spotify-gradient: linear-gradient(135deg, #1db954 0%, #1ed760 100%);
+
+            --error-red: #ff3344;
+            --error-red-glow: rgba(255, 51, 68, 0.2);
+
+            --warning-amber: #f59e0b;
+            --warning-amber-glow: rgba(245, 158, 11, 0.2);
+
+            --transition-speed: 0.3s;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            background-image:
+                radial-gradient(circle at 10% 20%, rgba(29, 185, 84, 0.05) 0%, transparent 40%),
+                radial-gradient(circle at 90% 80%, rgba(30, 215, 96, 0.03) 0%, transparent 40%);
+            color: var(--text-primary);
+            min-height: 100vh;
+            padding: 2.5rem 1.5rem;
+            line-height: 1.5;
+            overflow-x: hidden;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        /* Header */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 2.5rem;
+            animation: fadeInDown 0.6s ease-out;
+        }
+
+        .brand-section {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .brand-logo {
+            width: 42px;
+            height: 42px;
+            background: var(--spotify-gradient);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 20px var(--spotify-green-glow);
+        }
+
+        .brand-logo svg {
+            width: 24px;
+            height: 24px;
+            fill: #000000;
+        }
+
+        h1 {
+            font-family: 'Outfit', sans-serif;
+            font-size: 1.8rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .dashboard-subtitle {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            margin-top: 0.1rem;
+        }
+
+        .refresh-btn {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            color: var(--text-primary);
+            padding: 0.6rem 1.2rem;
+            border-radius: 20px;
+            font-weight: 500;
+            font-size: 0.85rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            backdrop-filter: blur(10px);
+            transition: all var(--transition-speed) ease;
+        }
+
+        .refresh-btn:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: rgba(255, 255, 255, 0.15);
+            transform: translateY(-2px);
+        }
+
+        .refresh-btn svg {
+            width: 16px;
+            height: 16px;
+            fill: currentColor;
+            transition: transform 0.6s ease;
+        }
+
+        .refresh-btn:active svg {
+            transform: rotate(360deg);
+        }
+
+        .remote-control-card {
+            margin-bottom: 1.5rem;
+            animation: fadeInDown 0.6s ease-out;
+        }
+
+        .remote-control-body {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+
+        .remote-control-copy {
+            color: var(--text-secondary);
+            max-width: 680px;
+        }
+
+        .remote-control-copy p + p {
+            margin-top: 0.35rem;
+        }
+
+        .remote-control-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.6rem;
+        }
+
+        .remote-toggle-btn,
+        .remote-auth-btn {
+            border: 0;
+            border-radius: 999px;
+            padding: 0.7rem 1.1rem;
+            font: 600 0.9rem 'Inter', sans-serif;
+            cursor: pointer;
+        }
+
+        .remote-toggle-btn {
+            background: var(--spotify-gradient);
+            color: #06110a;
+        }
+
+        .remote-auth-btn {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid var(--card-border);
+            color: var(--text-primary);
+        }
+
+        .remote-toggle-btn:disabled,
+        .remote-auth-btn:disabled {
+            cursor: not-allowed;
+            opacity: 0.55;
+        }
+
+        .remote-control-state {
+            display: inline-block;
+            padding: 0.3rem 0.7rem;
+            border-radius: 999px;
+            color: var(--spotify-green);
+            background: var(--spotify-green-glow);
+            font-size: 0.78rem;
+            font-weight: 700;
+        }
+
+        .remote-control-state.remote-off {
+            color: var(--error-red);
+            background: var(--error-red-glow);
+        }
+
+        .remote-control-message {
+            flex-basis: 100%;
+            min-height: 1.5rem;
+            color: var(--text-secondary);
+            font-size: 0.86rem;
+        }
+
+        .remote-control-message.remote-error {
+            color: #ff7b86;
+        }
+
+        .remote-caveat {
+            margin-top: 0.7rem;
+            color: var(--text-secondary);
+            font-size: 0.78rem;
+        }
+
+        .remote-player-card {
+            margin-bottom: 1.5rem;
+        }
+
+        .remote-agent-state {
+            display: inline-block;
+            padding: 0.3rem 0.7rem;
+            border-radius: 999px;
+            color: var(--error-red);
+            background: var(--error-red-glow);
+            font-size: 0.78rem;
+            font-weight: 700;
+        }
+
+        .remote-agent-state.agent-ready {
+            color: var(--spotify-green);
+            background: var(--spotify-green-glow);
+        }
+
+        .remote-player-track {
+            margin: 0.5rem 0 1rem;
+            font-weight: 600;
+        }
+
+        .remote-player-artist {
+            margin-top: 0.25rem;
+            color: var(--text-secondary);
+            font-size: 0.86rem;
+            font-weight: 400;
+        }
+
+        .remote-player-actions,
+        .remote-volume-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.65rem;
+        }
+
+        .remote-player-actions {
+            margin-top: 1rem;
+        }
+
+        .remote-player-btn {
+            border: 1px solid var(--card-border);
+            border-radius: 999px;
+            padding: 0.65rem 1rem;
+            color: var(--text-primary);
+            background: rgba(255, 255, 255, 0.06);
+            font: 600 0.88rem 'Inter', sans-serif;
+            cursor: pointer;
+        }
+
+        .remote-player-btn.primary {
+            border: 0;
+            color: #06110a;
+            background: var(--spotify-gradient);
+        }
+
+        .remote-player-btn:disabled {
+            cursor: not-allowed;
+            opacity: 0.5;
+        }
+
+        .remote-volume-actions {
+            margin-top: 1rem;
+        }
+
+        .remote-volume-actions label {
+            color: var(--text-secondary);
+            font-size: 0.88rem;
+        }
+
+        #remote-volume-slider {
+            width: min(260px, 55vw);
+            accent-color: var(--spotify-green);
+        }
+
+        #remote-volume-value {
+            min-width: 3.1rem;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Grid Layout */
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        @media (max-width: 900px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Cards & Glassmorphism */
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 1.5rem;
+            backdrop-filter: blur(16px);
+            position: relative;
+            overflow: hidden;
+            transition: transform 0.3s ease, border-color 0.3s ease;
+        }
+
+        .card:hover {
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.25rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            padding-bottom: 0.75rem;
+        }
+
+        .card-title {
+            font-family: 'Outfit', sans-serif;
+            font-size: 1.1rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            color: #f1f5f9;
+        }
+
+        .card-title svg {
+            width: 20px;
+            height: 20px;
+            opacity: 0.8;
+        }
+
+        /* Status Banner */
+        .health-banner {
+            grid-column: 1 / -1;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: linear-gradient(90deg, rgba(29, 185, 84, 0.08) 0%, rgba(255, 255, 255, 0.02) 100%);
+            border-left: 4px solid var(--spotify-green);
+            padding: 1.25rem 1.75rem;
+            border-radius: 12px;
+            margin-bottom: 1rem;
+            animation: fadeIn 0.8s ease-out;
+        }
+
+        .health-banner.error-state {
+            background: linear-gradient(90deg, rgba(255, 51, 68, 0.08) 0%, rgba(255, 255, 255, 0.02) 100%);
+            border-left-color: var(--error-red);
+        }
+
+        .health-info {
+            display: flex;
+            align-items: center;
+            gap: 1.25rem;
+        }
+
+        .status-pulse {
+            width: 14px;
+            height: 14px;
+            background-color: var(--spotify-green);
+            border-radius: 50%;
+            box-shadow: 0 0 0 0 rgba(29, 185, 84, 0.7);
+            animation: pulse 1.8s infinite;
+        }
+
+        .health-banner.error-state .status-pulse {
+            background-color: var(--error-red);
+            box-shadow: 0 0 0 0 rgba(255, 51, 68, 0.7);
+            animation: pulse-red 1.8s infinite;
+        }
+
+        .status-text {
+            font-size: 0.95rem;
+            font-weight: 500;
+        }
+
+        .status-desc {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            margin-top: 0.1rem;
+        }
+
+        /* Active Diagnostics Card */
+        .diagnostics-card {
+            background: radial-gradient(circle at top right, rgba(29, 185, 84, 0.02), transparent), var(--card-bg);
+        }
+
+        .diagnostics-card.error-active {
+            background: radial-gradient(circle at top right, rgba(255, 51, 68, 0.04), transparent), var(--card-bg);
+            border-color: rgba(255, 51, 68, 0.2);
+            box-shadow: 0 8px 32px var(--error-red-glow);
+        }
+
+        .diagnostic-status {
+            padding: 1rem;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.01);
+            border: 1px solid rgba(255, 255, 255, 0.03);
+            margin-bottom: 1rem;
+        }
+
+        .error-title-badge {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            color: var(--error-red);
+            font-weight: 600;
+            font-size: 0.95rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .error-title-badge svg {
+            width: 18px;
+            height: 18px;
+            fill: currentColor;
+        }
+
+        .error-explanation {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            margin-bottom: 1.25rem;
+            line-height: 1.6;
+        }
+
+        .solution-title {
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: #f1f5f9;
+            margin-bottom: 0.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .solution-list {
+            list-style-type: none;
+            padding-left: 0.2rem;
+        }
+
+        .solution-list li {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            position: relative;
+            padding-left: 1.25rem;
+            margin-bottom: 0.4rem;
+            line-height: 1.5;
+        }
+
+        .solution-list li::before {
+            content: "→";
+            position: absolute;
+            left: 0;
+            color: var(--spotify-green);
+            font-weight: bold;
+        }
+
+        .solution-list li.error-bullet::before {
+            color: var(--error-red);
+        }
+
+        /* Live Spotify Client status */
+        .spotify-status-card {
+            display: flex;
+            flex-direction: column;
+            gap: 1.25rem;
+        }
+
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.9rem;
+        }
+
+        .status-label {
+            color: var(--text-secondary);
+        }
+
+        .status-val {
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .badge {
+            padding: 0.25rem 0.6rem;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .badge-success {
+            background: rgba(29, 185, 84, 0.12);
+            color: var(--spotify-green);
+            border: 1px solid rgba(29, 185, 84, 0.2);
+        }
+
+        .badge-error {
+            background: rgba(255, 51, 68, 0.12);
+            color: var(--error-red);
+            border: 1px solid rgba(255, 51, 68, 0.2);
+        }
+
+        .badge-warning {
+            background: rgba(245, 158, 11, 0.12);
+            color: var(--warning-amber);
+            border: 1px solid rgba(245, 158, 11, 0.2);
+        }
+
+        /* Playing Track section */
+        .now-playing {
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+            padding-top: 1.25rem;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .track-art {
+            width: 54px;
+            height: 54px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--card-border);
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .track-art::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--spotify-gradient);
+            opacity: 0.15;
+        }
+
+        .track-art svg {
+            width: 24px;
+            height: 24px;
+            fill: var(--spotify-green);
+        }
+
+        .track-art.playing::after {
+            content: "";
+            position: absolute;
+            bottom: 4px;
+            right: 4px;
+            width: 8px;
+            height: 8px;
+            background: var(--spotify-green);
+            border-radius: 50%;
+            box-shadow: 0 0 8px var(--spotify-green);
+        }
+
+        .track-details {
+            flex-grow: 1;
+            min-width: 0;
+        }
+
+        .track-title {
+            font-size: 0.9rem;
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            color: #f8fafc;
+        }
+
+        .track-artist {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-top: 0.1rem;
+        }
+
+        /* Recent Runs Timeline */
+        .timeline-card {
+            grid-column: 1 / -1;
+        }
+
+        .table-container {
+            overflow-x: auto;
+            width: 100%;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 0.85rem;
+        }
+
+        th {
+            color: var(--text-secondary);
+            font-weight: 500;
+            padding: 0.75rem 1rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        td {
+            padding: 1rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+            color: #cbd5e1;
+            vertical-align: middle;
+        }
+
+        tr:hover td {
+            background: rgba(255, 255, 255, 0.01);
+        }
+
+        .log-btn {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            color: #f1f5f9;
+            padding: 0.35rem 0.75rem;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            cursor: pointer;
+            transition: all var(--transition-speed) ease;
+        }
+
+        .log-btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        /* Action Console */
+        .trigger-card {
+            grid-column: 1 / -1;
+            display: flex;
+            flex-direction: column;
+            gap: 1.25rem;
+        }
+
+        .trigger-actions {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+        }
+
+        .trigger-btn {
+            background: var(--spotify-gradient);
+            border: none;
+            color: #000000;
+            font-family: 'Outfit', sans-serif;
+            font-weight: 700;
+            font-size: 0.95rem;
+            padding: 0.8rem 1.75rem;
+            border-radius: 30px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            box-shadow: 0 4px 20px rgba(29, 185, 84, 0.25);
+            transition: all var(--transition-speed) ease;
+        }
+
+        .trigger-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 24px rgba(29, 185, 84, 0.4);
+        }
+
+        .trigger-btn:active {
+            transform: translateY(0);
+        }
+
+        .trigger-btn:disabled {
+            background: var(--text-secondary);
+            box-shadow: none;
+            cursor: not-allowed;
+            transform: none;
+            opacity: 0.6;
+        }
+
+        .console-output {
+            background-color: #040711;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 10px;
+            padding: 1.25rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem;
+            color: #e2e8f0;
+            min-height: 180px;
+            max-height: 300px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            box-shadow: inset 0 4px 12px rgba(0, 0, 0, 0.5);
+        }
+
+        .console-line-info {
+            color: #38bdf8;
+        }
+
+        .console-line-error {
+            color: var(--error-red);
+            font-weight: 500;
+        }
+
+        .console-line-success {
+            color: var(--spotify-green);
+        }
+
+        /* Modal for Log Details */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(8px);
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+
+        .modal-overlay.active {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        .modal-container {
+            width: 90%;
+            max-width: 700px;
+            background: #0b0f19;
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 1.75rem;
+            max-height: 80vh;
+            display: flex;
+            flex-direction: column;
+            transform: scale(0.95);
+            transition: transform 0.3s ease;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+        }
+
+        .modal-overlay.active .modal-container {
+            transform: scale(1);
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            padding-bottom: 0.75rem;
+            margin-bottom: 1rem;
+        }
+
+        .modal-title {
+            font-family: 'Outfit', sans-serif;
+            font-weight: 600;
+            font-size: 1.15rem;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            font-size: 1.5rem;
+            cursor: pointer;
+            line-height: 1;
+            transition: color 0.2s ease;
+        }
+
+        .modal-close:hover {
+            color: var(--text-primary);
+        }
+
+        .modal-body {
+            overflow-y: auto;
+            flex-grow: 1;
+            padding-right: 0.5rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem;
+            background: #040711;
+            padding: 1rem;
+            border-radius: 8px;
+            border: 1px solid rgba(255,255,255,0.03);
+            white-space: pre-wrap;
+            color: #cbd5e1;
+        }
+
+        /* Animations */
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes fadeInDown {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes pulse {
+            0% {
+                transform: scale(0.95);
+                box-shadow: 0 0 0 0 rgba(29, 185, 84, 0.7);
+            }
+            70% {
+                transform: scale(1);
+                box-shadow: 0 0 0 8px rgba(29, 185, 84, 0);
+            }
+            100% {
+                transform: scale(0.95);
+                box-shadow: 0 0 0 0 rgba(29, 185, 84, 0);
+            }
+        }
+
+        @keyframes pulse-red {
+            0% {
+                transform: scale(0.95);
+                box-shadow: 0 0 0 0 rgba(255, 51, 68, 0.7);
+            }
+            70% {
+                transform: scale(1);
+                box-shadow: 0 0 0 8px rgba(255, 51, 68, 0);
+            }
+            100% {
+                transform: scale(0.95);
+                box-shadow: 0 0 0 0 rgba(255, 51, 68, 0);
+            }
+        }
+
+        /* Spinner */
+        .spinner {
+            width: 18px;
+            height: 18px;
+            border: 2px solid rgba(0, 0, 0, 0.2);
+            border-top-color: #000000;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            display: none;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- Header -->
+    <header>
+        <div class="brand-section">
+            <div class="brand-logo">
+                <svg viewBox="0 0 24 24"><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424c-.18.295-.563.387-.857.207-2.377-1.454-5.37-1.783-8.893-.982-.336.077-.67-.138-.746-.474-.077-.336.138-.67.474-.746 3.85-.878 7.144-.506 9.814 1.127.295.18.387.563.208.857zm1.225-2.72c-.227.367-.707.487-1.074.26-2.72-1.672-6.87-2.157-10.076-1.185-.412.125-.847-.11-.972-.522-.125-.412.11-.847.522-.972 3.666-1.112 8.225-.572 11.34 1.343.367.227.487.707.26 1.074zm.107-2.847C14.528 8.825 8.928 8.64 5.68 9.625c-.5.15-1.025-.13-1.177-.63-.15-.5.13-1.025.63-1.177 3.737-1.133 9.9-Active 9.208c5.448 3.23 7.22 8.3 7.22 8.3-.15.42-.6.7-.93.7-.17 0-.34-.05-.48-.13z"/></svg>
+            </div>
+            <div>
+                <h1>Devotional Spotify Alarm</h1>
+                <div class="dashboard-subtitle">Local Status & Diagnostics Dashboard</div>
+            </div>
+        </div>
+        <button class="refresh-btn" id="refresh-dashboard-btn">
+            <svg viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+            Refresh Status
+        </button>
+    </header>
+
+    <section class="card remote-control-card" aria-labelledby="remote-control-heading">
+        <div class="card-header">
+            <div class="card-title" id="remote-control-heading">Remote Schedule Control</div>
+            <span class="remote-control-state" id="remote-control-state">CONNECTING</span>
+        </div>
+        <div class="remote-control-body">
+            <div class="remote-control-copy">
+                <p id="firebase-user">Not signed in</p>
+                <p>Turn the existing scheduled devotional runs on or off from this page.</p>
+            </div>
+            <div class="remote-control-actions">
+                <button class="remote-toggle-btn" id="automation-toggle" type="button" disabled>
+                    Loading schedule...
+                </button>
+                <button class="remote-auth-btn" id="firebase-sign-in" type="button">Sign in with Google</button>
+                <button class="remote-auth-btn" id="firebase-sign-out" type="button" hidden>Sign out</button>
+            </div>
+            <p class="remote-control-message" id="remote-control-message" role="status">
+                Loading secure Firebase control...
+            </p>
+        </div>
+        <p class="remote-caveat">When Off, the script exits before opening Spotify. Windows may still wake at the scheduled time.</p>
+    </section>
+
+    <section class="card remote-player-card" aria-labelledby="remote-player-heading">
+        <div class="card-header">
+            <div class="card-title" id="remote-player-heading">Spotify Player Controls</div>
+            <span class="remote-agent-state" id="remote-agent-state">AGENT OFFLINE</span>
+        </div>
+        <div class="remote-control-copy">
+            <p id="remote-player-device">Waiting for the laptop agent...</p>
+            <div class="remote-player-track" id="remote-player-track">Nothing Playing</div>
+            <div class="remote-player-artist" id="remote-player-artist">Spotify status is not connected.</div>
+        </div>
+        <div class="remote-player-actions">
+            <button class="remote-player-btn primary" id="remote-play-today" type="button" disabled>Play Today's Playlist</button>
+            <button class="remote-player-btn" id="remote-previous" type="button" disabled>Previous</button>
+            <button class="remote-player-btn" id="remote-toggle-playback" type="button" disabled>Play</button>
+            <button class="remote-player-btn" id="remote-next" type="button" disabled>Next</button>
+        </div>
+        <div class="remote-volume-actions">
+            <label for="remote-volume-slider">Volume</label>
+            <input id="remote-volume-slider" type="range" min="0" max="100" value="100" disabled>
+            <span id="remote-volume-value">100%</span>
+            <button class="remote-player-btn" id="remote-set-volume" type="button" disabled>Set Volume</button>
+        </div>
+        <p class="remote-control-message" id="remote-player-message" role="status">
+            Sign in and make sure the laptop agent is running to control Spotify.
+        </p>
+        <p class="remote-caveat">Controls require the laptop to be awake, online, and signed in. Commands expire if the agent is unavailable, so they will not play unexpectedly after sleep.</p>
+    </section>
+
+    <div id="local-dashboard-content">
+    <!-- Health Banner -->
+    <div class="health-banner" id="system-health-banner">
+        <div class="health-info">
+            <div class="status-pulse"></div>
+            <div>
+                <div class="status-text" id="health-banner-text">Verifying Automation State...</div>
+                <div class="status-desc" id="health-banner-desc">Analyzing recent background logs...</div>
+            </div>
+        </div>
+        <div id="health-badge-container">
+            <span class="badge badge-success">Checking</span>
+        </div>
+    </div>
+
+    <!-- Dashboard Content Grid -->
+    <div class="dashboard-grid">
+
+        <!-- Left Side: Diagnostics / Resolution -->
+        <div class="card diagnostics-card" id="diagnostics-card-panel">
+            <div class="card-header">
+                <div class="card-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                    Auto-Diagnostic Assistant
+                </div>
+            </div>
+
+            <div id="diagnostic-idle-view">
+                <div class="error-explanation" style="text-align: center; padding: 2rem 0; color: var(--text-secondary);">
+                    No errors detected in the last alarm execution. Systems are operating normally.
+                </div>
+            </div>
+
+            <div id="diagnostic-error-view" style="display: none;">
+                <div class="diagnostic-status">
+                    <div class="error-title-badge">
+                        <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+                        <span id="diagnostic-err-type">Connection Drop (WinError 10054)</span>
+                    </div>
+                    <div class="error-explanation" id="diagnostic-err-summary">
+                        Spotify disconnected the script (WinError 10054)
+                    </div>
+                </div>
+
+                <div class="solution-section">
+                    <div class="solution-title">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;color:var(--spotify-green);"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        How to Resolve:
+                    </div>
+                    <ul class="solution-list" id="diagnostic-solutions-list">
+                        <li>Verify your internet connection is stable.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Side: Spotify Client State -->
+        <div class="card spotify-status-card">
+            <div class="card-header">
+                <div class="card-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                    Local System State
+                </div>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">Spotify Process</span>
+                <span class="status-val" id="process-state">Checking...</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">Spotify Web API</span>
+                <span class="status-val" id="api-state">Checking...</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">Controllable Devices</span>
+                <span class="status-val" id="active-devices-count">-</span>
+            </div>
+
+            <div class="now-playing" id="playback-section">
+                <div class="track-art" id="track-art-box">
+                    <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14H9V8h2v8zm4 0h-2V8h2v8z"/></svg>
+                </div>
+                <div class="track-details">
+                    <div class="track-title" id="playback-title">Nothing Playing</div>
+                    <div class="track-artist" id="playback-artist">Spotify inactive or paused</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Trigger Alarm Panel -->
+        <div class="card trigger-card">
+            <div class="card-header">
+                <div class="card-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                    Interactive Action Console
+                </div>
+            </div>
+
+            <div class="trigger-actions">
+                <button class="trigger-btn" id="run-alarm-btn">
+                    <div class="spinner" id="run-btn-spinner"></div>
+                    Trigger Test Alarm
+                </button>
+                <div style="font-size: 0.8rem; color: var(--text-secondary);">
+                    Starts Spotify desktop and plays today's devotional playlist to verify systems.
+                </div>
+            </div>
+
+            <div class="console-output" id="live-console-box"># Diagnostic console ready.
+# Click "Trigger Test Alarm" to run a live execution check...</div>
+        </div>
+
+        <!-- Recent Runs Timeline -->
+        <div class="card timeline-card">
+            <div class="card-header">
+                <div class="card-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                    Execution History Log
+                </div>
+            </div>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Run Time</th>
+                            <th>Target Day</th>
+                            <th>Assigned Playlist</th>
+                            <th>Outcome</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="timeline-table-body">
+                        <tr>
+                            <td colspan="5" style="text-align: center; color: var(--text-secondary); padding: 2rem 0;">
+                                Loading timeline data...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+    </div>
+</div>
+
+<!-- Modal for logs -->
+<div class="modal-overlay" id="log-modal">
+    <div class="modal-container">
+        <div class="modal-header">
+            <div class="modal-title" id="modal-run-title">Run Log Details</div>
+            <button class="modal-close" id="modal-close-btn">&times;</button>
+        </div>
+        <div class="modal-body" id="modal-log-body"></div>
+    </div>
+</div>
+
+<script>
+    // State management
+    let runsData = [];
+    let isRunningTest = false;
+
+    // Elements
+    const refreshBtn = document.getElementById('refresh-dashboard-btn');
+    const runAlarmBtn = document.getElementById('run-alarm-btn');
+    const runBtnSpinner = document.getElementById('run-btn-spinner');
+    const liveConsoleBox = document.getElementById('live-console-box');
+    const timelineBody = document.getElementById('timeline-table-body');
+    const systemHealthBanner = document.getElementById('system-health-banner');
+    const healthBannerText = document.getElementById('health-banner-text');
+    const healthBannerDesc = document.getElementById('health-banner-desc');
+    const healthBadgeContainer = document.getElementById('health-badge-container');
+
+    // Status items
+    const processStateEl = document.getElementById('process-state');
+    const apiStateEl = document.getElementById('api-state');
+    const activeDevicesCountEl = document.getElementById('active-devices-count');
+    const playbackTitleEl = document.getElementById('playback-title');
+    const playbackArtistEl = document.getElementById('playback-artist');
+    const trackArtBox = document.getElementById('track-art-box');
+
+    // Diagnostics panel
+    const diagnosticIdleView = document.getElementById('diagnostic-idle-view');
+    const diagnosticErrorView = document.getElementById('diagnostic-error-view');
+    const diagnosticErrType = document.getElementById('diagnostic-err-type');
+    const diagnosticErrSummary = document.getElementById('diagnostic-err-summary');
+    const diagnosticSolutionsList = document.getElementById('diagnostic-solutions-list');
+    const diagnosticsCardPanel = document.getElementById('diagnostics-card-panel');
+
+    // Modal elements
+    const logModal = document.getElementById('log-modal');
+    const modalCloseBtn = document.getElementById('modal-close-btn');
+    const modalLogBody = document.getElementById('modal-log-body');
+    const modalRunTitle = document.getElementById('modal-run-title');
+    const localDashboardContent = document.getElementById('local-dashboard-content');
+    const localApiAvailable = ['localhost', '127.0.0.1'].includes(location.hostname)
+        && location.port === '8050';
+
+    if (!localApiAvailable) {
+        localDashboardContent.hidden = true;
+        refreshBtn.hidden = true;
+        document.querySelector('.dashboard-subtitle').innerText = 'Secure remote schedule control';
+    }
+
+    // Helper functions
+    function logToConsole(message, type = 'info') {
+        const line = document.createElement('div');
+        if (type === 'error') {
+            line.className = 'console-line-error';
+        } else if (type === 'success') {
+            line.className = 'console-line-success';
+        } else {
+            line.className = 'console-line-info';
+        }
+        line.innerText = message;
+        liveConsoleBox.appendChild(line);
+        liveConsoleBox.scrollTop = liveConsoleBox.scrollHeight;
+    }
+
+    // API calls
+    async function fetchStatus() {
+        try {
+            processStateEl.innerText = "Checking...";
+            apiStateEl.innerText = "Checking...";
+
+            const response = await fetch('/api/status');
+            const data = await response.json();
+
+            // Process state
+            if (data.spotify_running) {
+                processStateEl.innerHTML = '<span class="badge badge-success">Running</span>';
+            } else {
+                processStateEl.innerHTML = '<span class="badge badge-error">Not Running</span>';
+            }
+
+            // Web API State
+            if (data.spotify_client_ready) {
+                apiStateEl.innerHTML = '<span class="badge badge-success">Connected</span>';
+            } else {
+                apiStateEl.innerHTML = `<span class="badge badge-error">Failed</span>`;
+            }
+
+            // Active devices
+            const controllable = data.devices.filter(d => !d.is_restricted);
+            activeDevicesCountEl.innerText = `${controllable.length} found`;
+
+            // Now playing info
+            if (data.current_playback) {
+                playbackTitleEl.innerText = data.current_playback.track_name;
+                playbackArtistEl.innerText = data.current_playback.artists;
+                trackArtBox.classList.add('playing');
+                trackArtBox.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>';
+            } else {
+                playbackTitleEl.innerText = "Nothing Playing";
+                playbackArtistEl.innerText = data.spotify_running ? "Spotify is open & idle" : "Spotify is closed";
+                trackArtBox.classList.remove('playing');
+                trackArtBox.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14H9V8h2v8zm4 0h-2V8h2v8z"/></svg>';
+            }
+        } catch (err) {
+            console.error(err);
+            apiStateEl.innerHTML = '<span class="badge badge-error">API Error</span>';
+        }
+    }
+
+    async function fetchDiagnostics() {
+        try {
+            const response = await fetch('/api/diagnostics');
+            const data = await response.json();
+
+            runsData = data.recent_runs || [];
+
+            // Build recent runs timeline
+            if (runsData.length === 0) {
+                timelineBody.innerHTML = `
+                    <tr>
+                        <td colspan="5" style="text-align: center; color: var(--text-secondary); padding: 2rem 0;">
+                            No execution history found in log file.
+                        </td>
+                    </tr>
+                `;
+            } else {
+                timelineBody.innerHTML = '';
+                runsData.forEach((run, index) => {
+                    const tr = document.createElement('tr');
+
+                    let badgeClass = 'badge-warning';
+                    if (run.status === 'SUCCESS') badgeClass = 'badge-success';
+                    if (run.status === 'ERROR') badgeClass = 'badge-error';
+
+                    const playlistShort = run.playlist.startsWith('spotify:playlist:')
+                        ? run.playlist.replace('spotify:playlist:', '')
+                        : run.playlist;
+
+                    tr.innerHTML = `
+                        <td>${run.timestamp}</td>
+                        <td style="text-transform: capitalize; font-weight: 500;">${run.day}</td>
+                        <td style="font-family: monospace; font-size: 0.75rem;">${playlistShort}</td>
+                        <td><span class="badge ${badgeClass}">${run.status}</span></td>
+                        <td><button class="log-btn" onclick="showLogDetails(${index})">View Log</button></td>
+                    `;
+                    timelineBody.appendChild(tr);
+                });
+            }
+
+            // Diagnostic Banner & Panel update
+            if (runsData.length > 0) {
+                const latestRun = runsData[0];
+                if (latestRun.status === 'ERROR') {
+                    systemHealthBanner.classList.add('error-state');
+                    healthBannerText.innerText = "Error Detected in Last Run";
+                    healthBannerDesc.innerText = `Automation failed on ${latestRun.timestamp}. Auto-diagnosing below...`;
+                    healthBadgeContainer.innerHTML = '<span class="badge badge-error">CRITICAL</span>';
+                } else {
+                    systemHealthBanner.classList.remove('error-state');
+                    healthBannerText.innerText = "System Operating Normally";
+                    healthBannerDesc.innerText = `Last execution completed successfully on ${latestRun.timestamp}.`;
+                    healthBadgeContainer.innerHTML = '<span class="badge badge-success">ONLINE</span>';
+                }
+            } else {
+                systemHealthBanner.classList.remove('error-state');
+                healthBannerText.innerText = "No Executions Logged";
+                healthBannerDesc.innerText = "No automation history found.";
+                healthBadgeContainer.innerHTML = '<span class="badge badge-warning">IDLE</span>';
+            }
+
+            // Diagnostic Assistant Content
+            if (data.error_detected) {
+                diagnosticIdleView.style.display = 'none';
+                diagnosticErrorView.style.display = 'block';
+                diagnosticsCardPanel.classList.add('error-active');
+
+                diagnosticErrType.innerText = data.error_detected.type;
+                diagnosticErrSummary.innerText = data.error_detected.explanation;
+
+                diagnosticSolutionsList.innerHTML = '';
+                if (data.suggested_solution && data.suggested_solution.steps) {
+                    data.suggested_solution.steps.forEach(step => {
+                        const li = document.createElement('li');
+                        li.className = 'error-bullet';
+                        li.innerText = step;
+                        diagnosticSolutionsList.appendChild(li);
+                    });
+                }
+            } else {
+                diagnosticIdleView.style.display = 'block';
+                diagnosticErrorView.style.display = 'none';
+                diagnosticsCardPanel.classList.remove('error-active');
+            }
+
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
+    async function triggerTestAlarm() {
+        if (isRunningTest) return;
+
+        isRunningTest = true;
+        runAlarmBtn.disabled = true;
+        runBtnSpinner.style.display = 'inline-block';
+
+        liveConsoleBox.innerHTML = '';
+        logToConsole(`[${new Date().toLocaleTimeString()}] Spawning background Spotify alarm process...`);
+        logToConsole(`[${new Date().toLocaleTimeString()}] Running play_friday_devotional.py synchronously...`);
+
+        try {
+            const response = await fetch('/api/trigger', { method: 'POST' });
+            const data = await response.json();
+
+            if (data.success) {
+                logToConsole(`\n[${new Date().toLocaleTimeString()}] Python subprocess completed successfully!`, 'success');
+                if (data.log_entries) {
+                    logToConsole(`\n--- AUTOMATION EXECUTION LOG ---`);
+                    data.log_entries.forEach(line => {
+                        let type = 'info';
+                        if (line.includes('| ERROR |')) type = 'error';
+                        if (line.includes('started successfully') || line.includes('finished successfully')) type = 'success';
+                        logToConsole(line, type);
+                    });
+                }
+            } else {
+                logToConsole(`\n[${new Date().toLocaleTimeString()}] Subprocess failed with exit code ${data.exit_code}`, 'error');
+                if (data.stderr) {
+                    logToConsole(`\n--- STDERR ---`, 'error');
+                    logToConsole(data.stderr, 'error');
+                }
+                if (data.log_entries) {
+                    logToConsole(`\n--- AUTOMATION EXECUTION LOG ---`, 'error');
+                    data.log_entries.forEach(line => {
+                        logToConsole(line, line.includes('| ERROR |') ? 'error' : 'info');
+                    });
+                }
+            }
+        } catch (err) {
+            logToConsole(`[${new Date().toLocaleTimeString()}] API request failed: ${err.message}`, 'error');
+        } finally {
+            isRunningTest = false;
+            runAlarmBtn.disabled = false;
+            runBtnSpinner.style.display = 'none';
+            // Refresh dashboard states
+            refreshAll();
+        }
+    }
+
+    // Modal helper
+    window.showLogDetails = function(index) {
+        const run = runsData[index];
+        if (!run) return;
+
+        modalRunTitle.innerText = `Log details for run on ${run.timestamp}`;
+        modalLogBody.innerText = run.logs.join('\n');
+
+        logModal.classList.add('active');
+    };
+
+    function hideModal() {
+        logModal.classList.remove('active');
+    }
+
+    function refreshAll() {
+        if (!localApiAvailable) return;
+        fetchStatus();
+        fetchDiagnostics();
+    }
+
+    // Event listeners
+    if (localApiAvailable) {
+        refreshBtn.addEventListener('click', refreshAll);
+        runAlarmBtn.addEventListener('click', triggerTestAlarm);
+        refreshAll();
+    }
+    modalCloseBtn.addEventListener('click', hideModal);
+
+    // Close modal when clicking overlay
+    logModal.addEventListener('click', (e) => {
+        if (e.target === logModal) hideModal();
+    });
+
+    // ESC key closes modal
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') hideModal();
+    });
+
+</script>
+<script type="module" src="./firebase-control.js"></script>
+
+</body>
+</html>

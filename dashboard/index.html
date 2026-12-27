@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101917">
+  <meta name="referrer" content="no-referrer">
+  <title>Daybreak | Devotional Spotify Alarm</title>
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <a href="./" class="brand"><img src="./icon-192.png" width="42" height="42" alt="">Daybreak</a>
+    <div class="line"><button id="install" hidden>Install app</button><button id="logout" hidden>Sign out</button></div>
+  </header>
+  <main>
+    <section id="welcome" class="landscape">
+      <div class="eyebrow">Devotional Spotify alarm</div>
+      <h1>Your morning,<br>set to music.</h1>
+      <p>Plan your week and control Spotify on your devices.</p>
+      <div id="signInOptions">
+        <button id="login" class="primary" disabled>Sign in with Google</button>
+        <button id="emailOption" aria-expanded="false" aria-controls="emailForm" disabled>Sign in with email</button>
+        <form id="emailForm" class="authForm" method="post" hidden>
+          <label>Email address<input id="email" type="email" autocomplete="username" autocapitalize="none" required></label>
+          <label>Dashboard password<input id="password" type="password" autocomplete="current-password" required></label>
+          <div class="line">
+            <button id="emailLogin" class="primary" type="submit">Sign in</button>
+            <button id="forgot" type="button">Forgot password?</button>
+          </div>
+          <p>First time? Sign in with Google, then choose <strong>Set password</strong>.</p>
+        </form>
+      </div>
+      <p id="authMessage" role="status">Connecting securely...</p>
+    </section>
+    <div id="app" hidden>
+      <div class="line identity"><span id="account"></span><span class="badge" id="online">Connecting</span></div>
+      <details id="passwordSetup" hidden>
+        <summary>Set password</summary>
+        <form id="setupForm" class="authForm" method="post">
+          <p>Use a new password just for Daybreak. Confirm your Google account to enable email sign-in.</p>
+          <input id="setupEmail" type="email" autocomplete="username" readonly hidden>
+          <label>New dashboard password<input id="newPassword" type="password" autocomplete="new-password" minlength="12" required placeholder="At least 12 characters"></label>
+          <label>Confirm password<input id="confirmPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+          <button type="submit" class="primary" id="linkPassword">Confirm with Google</button>
+        </form>
+      </details>
+      <p id="setupStatus" role="status" hidden></p>
+      <div id="notice" role="alert" hidden></div>
+      <section class="landscape hero">
+        <div class="eyebrow" id="alarmLabel">Next alarm</div>
+        <h1 id="nextTime">Checking...</h1>
+        <p id="nextDay"></p>
+        <button role="switch" aria-checked="false" id="toggle" disabled>Checking schedule</button>
+      </section>
+      <nav aria-label="Dashboard">
+        <button data-tab="player" aria-pressed="true">Player</button>
+        <button data-tab="schedule">Alarms</button>
+        <button data-tab="playlists">Playlists</button>
+        <button data-tab="health">Health</button>
+      </nav>
+      <section id="player" class="panel">
+        <div class="cover"><img id="art" src="./sunrise.svg" alt=""></div>
+        <div class="playback">
+          <details id="devicePicker">
+            <summary>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h14v3h-2V5H4v12h6v2H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm10 5h8a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zm1 2v9h6v-9z"/></svg>
+              <span id="device">Spotify Connect</span>
+              <span class="pickerLabel">Devices</span>
+            </summary>
+            <div class="line"><strong>Spotify Connect</strong><button data-action="refresh_devices" disabled>Refresh</button></div>
+            <div id="deviceList" role="group" aria-label="Playback devices"></div>
+            <p id="deviceHint" class="note"></p>
+            <p id="deviceReceipt" role="status"></p>
+          </details>
+          <h2 id="track">Nothing playing</h2>
+          <p id="artist"></p>
+          <input type="range" aria-label="Seek in track" id="seek" min="0" max="1" value="0" disabled>
+          <div class="line times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
+          <div class="transport">
+            <button data-action="previous" aria-label="Previous" title="Previous" disabled><svg viewBox="0 0 24 24"><path d="M5 4h3v16H5zm14 0L8 12l11 8z"/></svg></button>
+            <button data-action="resume" id="play" class="primary" aria-label="Play" disabled><svg viewBox="0 0 24 24"><path id="playIcon" d="M6 3v18l15-9z"/></svg></button>
+            <button data-action="next" aria-label="Next" title="Next" disabled><svg viewBox="0 0 24 24"><path d="M16 4h3v16h-3zM5 4v16l11-8z"/></svg></button>
+          </div>
+          <div class="volume"><label for="volume">Volume</label><input id="volume" type="range" min="0" max="100" value="0" disabled><output id="level" for="volume">0%</output><button data-action="set_volume" disabled>Set</button></div>
+          <button class="full" data-action="play_today" disabled>Play today's playlist on laptop</button>
+          <p class="note">Starts at 100% Spotify volume. Other controls use the active device.</p>
+          <p id="receipt" role="status"></p>
+        </div>
+      </section>
+      <div id="planner" class="panel" hidden>
+        <section id="schedule">
+          <h2>Weekly alarms</h2>
+          <p>Times follow your laptop's clock. Windows wakes two minutes early.</p>
+          <div id="times"></div>
+          <label class="row">Late start window <select id="late"></select></label>
+          <label class="row">Windows sound if Spotify fails<input type="checkbox" id="fallback" role="switch"></label>
+          <p class="note">No sound if the schedule is off or cannot be verified.</p>
+        </section>
+        <section id="playlists" hidden>
+          <h2>Daily playlists</h2>
+          <p>Paste a Spotify playlist link or URI. Your Spotify library stays unchanged.</p>
+          <div id="uris"></div>
+        </section>
+        <div class="line save"><button id="reset">Discard edits</button><button class="primary" id="save" disabled>Save week</button></div>
+        <p id="saved" role="status"></p>
+      </div>
+      <section id="health" class="panel" hidden>
+        <div>
+          <h2>Laptop health</h2>
+          <dl id="details"></dl>
+          <button data-action="check" disabled>Check connection</button>
+          <p class="note">Checks Spotify without changing playback.</p>
+          <p id="healthReceipt" role="status"></p>
+          <button id="alerts">Enable failure alerts</button>
+          <p class="note" id="alertInfo"></p>
+        </div>
+        <div><h2>Alarm history</h2><div id="history">Waiting for the first run.</div></div>
+      </section>
+      <footer>Daybreak <span>/</span> Devotional Spotify Alarm</footer>
+    </div>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

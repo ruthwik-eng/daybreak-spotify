@@ -1,0 +1,287 @@
+const $ = id => document.getElementById(id);
+const days = ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"];
+const label = day => day[0].toUpperCase() + day.slice(1);
+const seconds = ms => Math.floor(ms/60000) + ":" + String(Math.floor(ms/1000)%60).padStart(2,"0");
+const shortTime = date => date.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"});
+function uri(value) {
+  const match = value.trim().match(/^(?:spotify:playlist:|https:\/\/open\.spotify\.com\/(?:intl-[a-z]+\/)?playlist\/)([0-9a-zA-Z]{22})(?:[/?#].*)?$/);
+  return match ? "spotify:playlist:" + match[1] : "";
+}
+function show(id, text, error=false) {
+  $(id).textContent = text;
+  $(id).classList.toggle("error", error);
+}
+function samePlan(a,b) {
+  return a && b && a.fallback === b.fallback && a.lateMinutes === b.lateMinutes &&
+    days.every(d => ["enabled","time","playlist"].every(k => a.days[d][k] === b.days[d][k]));
+}
+function buildRows() {
+  for (const d of days) {
+    const day = label(d);
+    // Only fixed weekday labels enter this HTML. Cloud values are assigned as properties.
+    $("times").insertAdjacentHTML("beforeend",'<div class="row"><label for="time-'+d+'">'+day+
+      '</label><input type="time" id="time-'+d+'" required><input type="checkbox" role="switch" aria-label="Enable '+day+'" id="on-'+d+'"></div>');
+    $("uris").insertAdjacentHTML("beforeend",'<div class="row"><label for="uri-'+d+'">'+day+
+      '</label><input type="text" id="uri-'+d+'" autocomplete="off" spellcheck="false" required><a id="link-'+d+'" target="_blank" rel="noopener noreferrer">Open</a></div>');
+    $("uri-"+d).oninput = () => {
+      const id = uri($("uri-"+d).value).split(":")[2];
+      if (id) $("link-"+d).href = "https://open.spotify.com/playlist/" + id;
+      else $("link-"+d).removeAttribute("href");
+    };
+  }
+  for(let n=0; n<=30; n++) $("late").add(new Option(n ? n+" min" : "Scheduled minute only", n));
+}
+buildRows();
+for(const btn of document.querySelectorAll("nav button")) btn.onclick = () => {
+  const tab = btn.dataset.tab;
+  for(const other of document.querySelectorAll("nav button"))
+    other.setAttribute("aria-pressed",String(other === btn));
+  for(const panel of ["player","schedule","playlists","health"]) $(panel).hidden = panel !== tab;
+  $("planner").hidden = !["schedule","playlists"].includes(tab);
+};
+
+export function dashboard(api) {
+  let health = {}, player = {}, enabled, plan, applied, dirty=false, busy=false, saving=false;
+  let stateReady=false, switchBusy=false, volumeDirty=false, seeking=false, touched=0;
+  let revision=null, conflict=false, playerAt=0, lastCommand="", active=true;
+  let switchError="", seekTrack="";
+  const online = () => navigator.onLine && !!health.agentOnline && !!health.lastSeenAt &&
+    Date.now() - health.lastSeenAt.toMillis() < 40000 && Date.now() - touched < 40000;
+  function receipt(text,error=false) {
+    lastCommand=text;
+    for (const id of ["receipt","healthReceipt"]) show(id,text,error);
+  }
+  function renderDevices(){
+    const choices=player.devices || [];
+    const list=$("deviceList");
+    const focused=list.contains(document.activeElement) ? document.activeElement.dataset.deviceId : null;
+    list.replaceChildren();
+    for(const device of choices){
+      const current=device.id===player.activeDeviceId;
+      const button=document.createElement("button");
+      const label=document.createElement("span"), type=document.createElement("small");
+      label.textContent=device.name;
+      type.textContent=device.type;
+      label.append(type);
+      button.dataset.deviceId=device.id;
+      button.setAttribute("aria-current",String(current));
+      button.append(label,current?"Active":"Switch");
+      button.disabled=true;
+      button.onclick=()=>send("transfer",{deviceId:device.id});
+      list.append(button);
+    }
+    show("deviceHint",player.deviceError || (choices.length>1
+      ? "Choose a device to move playback. Alarms stay on the laptop."
+      : "Open Spotify on another device with the same account, then tap Refresh."));
+    update();
+    if(focused) Array.from(list.children).find(b=>b.dataset.deviceId===focused)?.focus({preventScroll:true});
+  }
+  function nextAlarm() {
+    if (!stateReady || enabled === false || !plan) {
+      show("nextTime",enabled === false ? "Off" : "Checking...");
+      show("nextDay",enabled === false ? "Scheduled playback is paused." : "Waiting for the laptop schedule.");
+      return;
+    }
+    const clock = new Date();
+    const offset = health.localTime?.match(/([+-])(\d\d):(\d\d)$/);
+    const zone = offset ? (offset[1] === "-" ? -1 : 1) * (+offset[2]*60 + +offset[3]) : -clock.getTimezoneOffset();
+    const local = new Date(clock.getTime()+zone*60000);
+    for(let n=0;n<8;n++) {
+      const d=days[(local.getUTCDay()+6+n)%7], row=plan.days[d];
+      const [h,m]=row.time.split(":").map(Number);
+      if(!row.enabled || (!n && h*60+m<=local.getUTCHours()*60+local.getUTCMinutes())) continue;
+      show("nextTime",shortTime(new Date(2000,0,1,h,m)));
+      show("nextDay",(n===0?"Today":n===1?"Tomorrow":label(d))+" / Laptop time");
+      return;
+    }
+    show("nextTime","No alarms");
+    show("nextDay","Enable a day in Alarms.");
+  }
+  function update() {
+    const up=online(), ready=up && player.spotifyApiReady && !busy &&
+      player.session===health.session && !!playerAt && Date.now()-playerAt<45000;
+    const device=!!player.activeDeviceId;
+    show("online",up ? "Agent online" : "Agent offline");
+    $("online").classList.toggle("good",up);
+    $("toggle").disabled=!stateReady || switchBusy || !navigator.onLine;
+    $("toggle").setAttribute("aria-checked",String(!!enabled));
+    show("toggle",enabled ? "Schedule on":"Schedule off");
+    for (const btn of document.querySelectorAll("[data-action]")) {
+      const action=btn.dataset.action;
+      btn.disabled=!ready || (!["play_today","check","refresh_devices"].includes(action) && !device)
+        || (action==="set_volume" && !Number.isInteger(player.volumePercent));
+    }
+    for(const button of $("deviceList").children)
+      button.disabled=!ready || button.dataset.deviceId===player.activeDeviceId;
+    $("volume").disabled=!ready || !device || !Number.isInteger(player.volumePercent);
+    $("seek").disabled=!ready || !device || !player.durationMs || !player.trackId;
+    $("save").disabled=!dirty || saving || conflict || !navigator.onLine || !plan;
+    $("reset").disabled=!plan || saving;
+    let warning = switchError || health.scheduleError || "";
+    if(!warning && plan && !samePlan(plan,applied)) warning="Saved in Firebase. Waiting for Windows to confirm wake timers.";
+    if(!warning && !up) warning="Laptop offline. Playback controls need an awake laptop. Schedule changes sync when it reconnects.";
+    if(!warning && player.lastError) warning=player.lastError;
+    if(!warning && !ready && !busy) warning="Waiting for fresh Spotify status from the laptop.";
+    show("notice",warning);
+    $("notice").hidden=!warning;
+    if(!lastCommand) show("receipt",up && ready ? "Ready to play." : "Waiting for Spotify.");
+    nextAlarm();
+    if(!seeking) {
+      const progress=Math.min(player.durationMs||0,(player.progressMs||0)+(up && player.isPlaying ? Math.max(0,Date.now()-playerAt) : 0));
+      $("seek").value=progress;
+      show("elapsed",seconds(progress));
+    }
+  }
+  function fill() {
+    if(!plan) return;
+    for(const d of days) {
+      const row=plan.days[d];
+      $("time-"+d).value=row.time;
+      $("on-"+d).checked=row.enabled;
+      $("uri-"+d).value=row.playlist;
+      $("uri-"+d).oninput();
+    }
+    $("fallback").checked=plan.fallback;
+    $("late").value=plan.lateMinutes;
+    dirty=conflict=false;
+    update();
+  }
+  $("planner").oninput=()=>{dirty=true;show("saved",conflict?"Schedule changed elsewhere. Discard edits to reload.":"Unsaved changes.",conflict);update()};
+  $("reset").onclick=()=>{fill();show("saved","Edits discarded.")};
+  $("save").onclick=async()=>{
+    const next={days:{},lateMinutes:Number($("late").value),fallback:$("fallback").checked};
+    for(const d of days) {
+      const playlist=uri($("uri-"+d).value), time=$("time-"+d).value;
+      if(!playlist || !time) return show("saved","Check "+label(d)+" in "+(!time?"Alarms.":"Playlists."),true);
+      next.days[d]={enabled:$("on-"+d).checked,time,playlist};
+    }
+    saving=true;
+    const fields=$("planner").querySelectorAll("input,select");
+    fields.forEach(el=>el.disabled=true);
+    update();
+    try {
+      await api.save(next,revision);
+      dirty=conflict=false;
+      plan=next;
+      fill();
+      show("saved","Saved. Check the status above for laptop confirmation.");
+    } catch(e){show("saved",e.message,true)}
+    finally{saving=false;fields.forEach(el=>el.disabled=false);update()}
+  };
+  $("toggle").onclick=async()=>{
+    switchError="";switchBusy=true;update();
+    try {await api.toggle(!enabled)}
+    catch(e) { switchError=e.message; }
+    finally{switchBusy=false;update()}
+  };
+  async function send(action, payload={}) {
+    if(!online() || busy) return;
+    const picking=["transfer","refresh_devices"].includes(action);
+    const report=(text,error=false)=>{
+      receipt(text,error);
+      if(picking)show("deviceReceipt",text,error);
+    };
+    busy=true;report("Sending to laptop...");update();
+    try {
+      const result=await api.send(action,payload,health,report);
+      if(!active) return;
+      report(result.message,result.status!=="success");
+      if(action==="set_volume" && result.status==="success") volumeDirty=false;
+    }catch(e){if(active) report(e.message,true)}
+    finally{busy=false;if(active) update()}
+  }
+  for(const btn of document.querySelectorAll("[data-action]")) btn.onclick=()=>{
+    const action=btn.dataset.action;
+    if(action==="play_today" && !confirm("Play today's playlist on the laptop at 100% Spotify volume?")) return;
+    send(action,action==="set_volume"?{volumePercent:Number($("volume").value)}:{});
+  };
+  $("volume").oninput=()=>{volumeDirty=true;show("level",$("volume").value+"%")};
+  $("seek").oninput=()=>{
+    if(!seeking) seekTrack=player.trackId;
+    seeking=true;show("elapsed",seconds($("seek").value));
+  };
+  $("seek").onchange=()=>{
+    seeking=false;
+    if(seekTrack!==player.trackId) return receipt("Track changed. Seek again.",true);
+    send("seek",{positionMs:Math.min(Number($("seek").value),player.durationMs-1),trackId:seekTrack});
+  };
+  const timer=setInterval(update,1000);
+  update();
+  function details(){
+    const fields=[
+      ["Computer",health.computer || "Waiting"],["Last contact",health.lastSeenAt?shortTime(health.lastSeenAt.toDate()):"Unknown"],
+      ["Battery",health.battery==null?"Unknown":health.battery+"%"+(health.pluggedIn?" / Plugged in":" / Unplugged")],
+      ["Spotify",player.spotifyApiReady?"Authorized":"Unavailable"],
+      ["Desktop",player.spotifyRunning?"Running":"Closed"],
+      ["Wake timers",samePlan(plan,applied) && !health.scheduleError?"Synced":"Pending"]
+    ];
+    $("details").replaceChildren();
+    for(const [k,v] of fields){
+      const dt=document.createElement("dt"),dd=document.createElement("dd");
+      dt.textContent=k; dd.textContent=v;
+      $("details").append(dt,dd);
+    }
+  }
+  return {
+    stop(){active=false;clearInterval(timer)},
+    control(value){enabled=value;stateReady=true;update()},
+    schedule(data){
+      const next=data || applied;
+      if(dirty && !saving && !samePlan(next,plan)){
+        conflict=true;show("saved","Schedule changed elsewhere. Discard edits to reload.",true);
+      }
+      revision=data?.updatedAt ?? null;
+      plan=next;
+      if(!dirty) fill();
+      details();
+      update();
+    },
+    status(data){
+      health=data;
+      if(health.lastSeenAt) touched=Date.now();
+      applied=data.scheduleApplied;
+      if(!plan && applied){plan=applied;fill()}
+      details();
+      update();
+    },
+    player(data){
+      const changed=data.activeDeviceId!==player.activeDeviceId;
+      const redraw=changed || data.deviceError!==player.deviceError ||
+        JSON.stringify(data.devices)!==JSON.stringify(player.devices);
+      if(changed) {
+        volumeDirty=false;
+        if(!busy) show("deviceReceipt","");
+      }
+      player=data;
+      details();
+      playerAt=data.updatedAt?.toMillis()||Date.now();
+      show("device",data.activeDeviceId ? data.deviceName : "Choose a device");
+      if(redraw) renderDevices();
+      show("track",data.trackName||"Nothing playing");
+      show("artist",data.artistNames||"");
+      $("art").src=/^https:\/\/i\.scdn\.co\/image\/[0-9a-z]+$/i.test(data.artwork)?data.artwork:"./sunrise.svg";
+      $("play").dataset.action=data.isPlaying?"pause":"resume";
+      $("play").setAttribute("aria-label",data.isPlaying?"Pause":"Play");
+      $("playIcon").setAttribute("d",data.isPlaying?"M5 4h5v16H5zm9 0h5v16h-5z":"M6 3v18l15-9z");
+      if(!volumeDirty) {
+        $("volume").value=data.volumePercent??0;
+        show("level",data.volumePercent==null?"N/A":data.volumePercent+"%");
+      }
+      $("seek").max=data.durationMs||1;
+      show("duration",seconds(data.durationMs||0));
+      update();
+    },
+    history(rows){
+      $("history").replaceChildren();
+      if(!rows.length) show("history","Waiting for the first run.");
+      for(const row of rows){
+        const entry=document.createElement("article");
+        const title=document.createElement("b"), body=document.createElement("p");
+        title.textContent=row.status+" / "+row.at.toDate().toLocaleString();
+        body.textContent=row.message;
+        entry.append(title,body);
+        $("history").append(entry);
+      }
+    }
+  };
+}

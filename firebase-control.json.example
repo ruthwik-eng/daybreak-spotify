@@ -1,0 +1,6 @@
+{
+  "project_id": "your-project-id",
+  "service_account_file": "firebase-service-account.json",
+  "collection": "automation",
+  "document": "control"
+}

@@ -1,0 +1,183 @@
+// Exercise the staged browser modules with an isolated emulator, never the real Firebase app.
+const {chromium}=require("playwright");
+const {initializeTestEnvironment}=require("@firebase/rules-unit-testing");
+const {doc,setDoc,collection,getDocs,serverTimestamp,Timestamp}=require("firebase/firestore");
+const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
+const root=path.join(__dirname,"..");
+const id="demo-spotify", origin="http://127.0.0.1:18791";
+const email="owner@example.test";
+const mime={".html":"text/html",".js":"text/javascript",".svg":"image/svg+xml",".css":"text/css",
+  ".png":"image/png",".webmanifest":"application/manifest+json"};
+async function routePage(route){
+  const url=new URL(route.request().url());
+  const name=path.basename(url.pathname)||"index.html";
+  if(url.origin===origin && (url.pathname.startsWith("/google.firestore.") || url.pathname.startsWith("/v1/")))
+    return route.continue();
+  if(url.origin===origin){
+    if(url.pathname.startsWith("/identitytoolkit.googleapis.com/") || url.pathname.startsWith("/securetoken.googleapis.com/")){
+      const response=await route.fetch({url:"http://127.0.0.1:9099"+url.pathname+url.search});
+      if(!response.ok())console.log(url.pathname,response.status(),(await response.json()).error?.message?.split(":")[0]);
+      return route.fulfill({response});
+    }
+    if(name==="firebase-config.json")return route.fulfill({json:{projectId:id,apiKey:"demo",appId:"demo"}});
+    if(!mime[path.extname(name)])return route.abort();
+    if(name.startsWith("icon-"))return route.fulfill({status:204});
+    return route.fulfill({path:path.join(root,"dashboard",name),contentType:mime[path.extname(name)]});
+  }
+  if(url.origin!=="https://www.gstatic.com")return route.abort();
+  const serve=body=>route.fulfill({body,contentType:"text/javascript",headers:{"Access-Control-Allow-Origin":"*"}});
+  if(name==="firebase-auth.js")return serve(
+    'export * from "./auth-real.js"; import * as a from "./auth-real.js";'+
+    'export function getAuth(app){const auth=a.getAuth(app);'+
+    'a.connectAuthEmulator(auth,"'+origin+'",{disableWarnings:true});return auth}'+
+    'const google=()=>a.GoogleAuthProvider.credential(JSON.stringify({sub:"owner",email:"'+email+'",email_verified:true}));'+
+    'export function signInWithPopup(auth){return a.signInWithCredential(auth,google())}'+
+    'export function reauthenticateWithPopup(user){return a.reauthenticateWithCredential(user,google())}');
+  if(name==="firebase-firestore.js")return serve(
+    'export * from "./firestore-real.js"; import * as f from "./firestore-real.js";'+
+    'export function getFirestore(app){const db=f.getFirestore(app);'+
+    'f.connectFirestoreEmulator(db,"127.0.0.1",18791);return db}');
+  const sdk=name==="firestore-real.js"?"firebase-firestore.js":name==="auth-real.js"?"firebase-auth.js":name;
+  return serve(fs.readFileSync(path.join(process.env.NODE_PATH,"firebase",sdk),"utf8"));
+}
+async function test(){
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST,"127.0.0.1:18791");
+  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,"127.0.0.1:9099");
+  const env=await initializeTestEnvironment({projectId:id,firestore:{host:"127.0.0.1",port:18791}});
+  const browser=await chromium.launch({channel:"chrome",headless:true});
+  const errors=[];
+  try{
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const db=ctx.firestore();
+      const health=doc(db,"automation/agentHealth");
+      const status=doc(db,"automation/playerStatus");
+      const beat=async()=>setDoc(health,{agentOnline:true,session:"browser",lastSeenAt:serverTimestamp(),
+        computer:"TEST-LAPTOP",battery:84,pluggedIn:true,localTime:new Date().toISOString()});
+      await beat();
+      await setDoc(status,{session:"browser",updatedAt:serverTimestamp(),spotifyApiReady:true,
+        spotifyRunning:true,deviceName:"Test laptop",activeDeviceId:"pc",
+        devices:[{name:"Test laptop",type:"Computer",id:"pc"},{name:"Test phone",type:"Smartphone",id:"phone"}],
+        trackName:"Morning devotional",artistNames:"Test artist",
+        volumePercent:45,durationMs:240000,progressMs:5000,isPlaying:true,trackId:"a".repeat(22)});
+      await setDoc(doc(db,"alarmHistory/demo"),{status:"playing",at:serverTimestamp(),message:"Test alarm."});
+      const page=await browser.newPage({serviceWorkers:"block"});
+      page.setDefaultTimeout(9000);
+      page.on("pageerror",e=>errors.push(e.message));
+      page.on("console",m=>{if(m.type()==="error" && !m.text().startsWith("Failed to load resource"))console.log(m.text().slice(0,150))});
+      await page.route("**/*",routePage);
+      await page.goto(origin+"/");
+      const text=sel=>page.locator(sel).innerText();
+      const click=sel=>page.locator(sel).click();
+      const tab=t=>click('[data-tab="'+t+'"]');
+      const wait=async(sel,value)=>page.locator(sel).filter({hasText:value}).waitFor();
+      const fill=(sel,value)=>page.locator(sel).fill(value);
+      const password=crypto.randomUUID();
+      await page.setViewportSize({width:390,height:844});
+      await click("#login");
+      await click("#passwordSetup summary");
+      await fill("#newPassword",password);
+      await fill("#confirmPassword",password+"a");
+      await click("#linkPassword");
+      await wait("#setupStatus","Passwords do not match");
+      await fill("#confirmPassword",password);
+      await click("#linkPassword");
+      await wait("#setupStatus","Password saved").catch(async e=>{
+        console.log("Setup status:",await text("#setupStatus"),"Browser errors:",errors);
+        throw e;
+      });
+      assert.equal(await page.inputValue("#newPassword"),"");
+      await Promise.all([page.waitForEvent("load"),click("#logout")]);
+      await click("#emailOption");
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"email form overflow");
+      await fill("#email",email);
+      await fill("#password",password+"a");
+      await click("#emailLogin");
+      await wait("#authMessage","Unable to sign in");
+      assert.equal(await page.inputValue("#password"),"");
+      assert(await page.locator("#app").isHidden());
+      await click("#forgot");
+      await wait("#authMessage","reset link");
+      const actions=await (await fetch("http://127.0.0.1:9099/emulator/v1/projects/demo-spotify/oobCodes")).json();
+      assert(actions.oobCodes.some(row=>row.email===email && row.requestType==="PASSWORD_RESET"));
+      await fill("#password",password);
+      await click("#emailLogin");
+      await wait("#online","Agent online");
+      assert(await page.locator("#passwordSetup").isHidden());
+      const accounts=await (await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/demo-spotify/accounts:batchGet",
+        {headers:{Authorization:"Bearer owner"}})).json();
+      assert.equal(accounts.users.length,1);
+      assert.deepEqual(accounts.users[0].providerUserInfo.map(p=>p.providerId).sort(),["google.com","password"]);
+      console.log("Auth emulator: owner access, password linking, invalid password, recovery and email login passed.");
+      await wait("#receipt","Ready to play");
+      if(await text("#toggle")==="Schedule off")await click("#toggle");
+      await wait("#toggle","Schedule on");
+      await page.locator("#nextTime").filter({hasNotText:"Checking"}).waitFor();
+      for(const width of [390,1280]){
+        await page.setViewportSize({width,height:850});
+        for(const name of ["player","schedule","playlists","health"]){
+          await tab(name);
+          assert(await page.locator("#"+name).isVisible());
+          assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+" overflow");
+          if(name==="player")await page.screenshot({path:path.join(root,".alarm-state","preview-"+width+".png"),fullPage:true});
+        }
+      }
+      await wait("#history","Test alarm.");
+      await wait("#details","Authorized");
+      await tab("schedule");
+      await page.locator("#time-friday").fill("06:12");
+      await click("#on-monday");
+      await tab("playlists");
+      await page.locator("#uri-monday").fill("invalid");
+      await click("#save");
+      await wait("#saved","Check Monday");
+      await page.locator("#uri-monday").fill("https://open.spotify.com/playlist/"+"b".repeat(22)+"?foo");
+      await click("#save");
+      await wait("#saved","Saved.");
+      const schedule=(await require("firebase/firestore").getDoc(doc(db,"automation/schedule"))).data();
+      assert.equal(schedule.days.friday.time,"06:12");
+      assert.equal(schedule.days.monday.enabled,false);
+      assert.equal(schedule.days.monday.playlist,"spotify:playlist:"+"b".repeat(22));
+      await beat();
+      await tab("player");
+      await page.setViewportSize({width:390,height:844});
+      await click("#devicePicker summary");
+      assert(await page.locator('[data-device-id="pc"]').isDisabled());
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"device picker overflow");
+      await page.screenshot({path:path.join(root,".alarm-state","devices.png"),fullPage:true});
+      for(const action of ["refresh_devices","transfer","next","seek","set_volume","pause","previous","check"]){
+        if(action==="transfer")await click('[data-device-id="phone"]');
+        else if(action==="seek")await page.locator("#seek").press("ArrowRight");
+        else{
+          if(action==="check")await tab("health");
+          if(action==="set_volume")await page.locator("#volume").fill("56");
+          await click('[data-action="'+action+'"]');
+        }
+        const message=action==="check"?"#healthReceipt":"#receipt";
+        await wait(message,"Sent.");
+        const requests=(await getDocs(collection(db,"commands"))).docs.filter(
+          d=>d.data().session==="browser" && d.data().status==="sent");
+        assert.equal(requests.length,1);
+        const req=requests[0];
+        assert.equal(req.data().action,action);
+        if(action==="set_volume")assert.equal(req.data().volumePercent,56);
+        if(action==="seek")assert.equal(req.data().trackId,"a".repeat(22));
+        if(action==="transfer"){
+          assert.equal(req.data().deviceId,"phone");
+          assert(await page.locator('[data-device-id="phone"]').isDisabled());
+          await setDoc(status,{deviceName:"Test phone",activeDeviceId:"phone",updatedAt:serverTimestamp()},{merge:true});
+          await wait("#device","Test phone");
+          assert(await page.locator('[data-device-id="phone"]').getAttribute("aria-current")==="true");
+        }
+        await setDoc(req.ref,{status:"success",message:"Confirmed "+action},{merge:true});
+        await wait(message,"Confirmed "+action);
+      }
+      await setDoc(health,{lastSeenAt:Timestamp.fromMillis(1)},{merge:true});
+      await wait("#online","Agent offline");
+      assert(await page.locator("[data-action=next]").isDisabled());
+      assert(await page.locator('[data-device-id="pc"]').isDisabled());
+      assert.deepEqual(errors,[]);
+      console.log("Dashboard emulator: desktop, mobile, alarms, playlists, history, receipts and offline lock passed.");
+    });
+  }finally{await browser.close();await env.cleanup()}
+}
+test().catch(e=>{console.error(e);process.exitCode=1});

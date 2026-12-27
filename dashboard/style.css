@@ -1,0 +1,127 @@
+* { box-sizing: border-box }
+[hidden] { display:none !important }
+:root { color-scheme: dark; --green:#92edb7; --muted:#afc1ba; --line:#30433f; --bg:#101917 }
+body { background:var(--bg); color:#f3f8f3; font:16px/1.5 "Segoe UI",system-ui,sans-serif; margin:0; padding:0 5vw env(safe-area-inset-bottom) }
+header,main { max-width:1024px; margin:auto }
+header,.line,.row,.brand,.transport,.volume,nav { display:flex; align-items:center; justify-content:space-between; gap:12px }
+header { padding:24px 0 }
+.brand { font-size:24px; font-weight:700; letter-spacing:-1px; color:inherit; text-decoration:none }
+button,input,select { font:inherit; color:inherit; accent-color:var(--green); min-width:0 }
+button,select,input[type=time],input[type=text] { border:1px solid #ffffff24; background:#253531; border-radius:12px; padding:10px 16px; min-height:44px }
+button { cursor:pointer; font-weight:600; font-size:15px; transition:background .18s }
+button:hover:enabled { background:#364d46 }
+button:disabled,input:disabled { opacity:.5; cursor:not-allowed }
+button.primary,button.primary:hover:enabled { background:var(--green); color:#0a2919 }
+button.primary:hover:enabled { filter:brightness(1.08) }
+:focus-visible { outline:3px solid #ffda8e; outline-offset:3px }
+h1,h2,p { margin:0; overflow-wrap:anywhere }
+p { color:var(--muted) }
+h1 { font-size:clamp(42px,6vw,72px); line-height:1.04; letter-spacing:-.055em; font-weight:650; margin:14px 0 }
+h2 { font-size:clamp(22px,3vw,30px); line-height:1.18; letter-spacing:-.035em; margin:8px 0 }
+.eyebrow,footer,.badge { font-size:12px; font-weight:650; letter-spacing:.13em; text-transform:uppercase; color:var(--green) }
+.landscape { border-radius:28px; background:linear-gradient(90deg,#103c35 0%,#103c35ee 32%,transparent 76%), url(./sunrise.svg) 100% center / 68% 100% no-repeat,#103c35; padding:clamp(24px,5vw,60px) }
+.landscape p { color:#e2f7eb }
+.landscape button { margin-top:22px }
+.hero { padding:32px 42px }
+.hero h1 { font-variant-numeric:tabular-nums; margin:6px 0 }
+.hero button { background:#122e29ba; border-radius:24px; display:flex; align-items:center; gap:12px }
+.hero button::after { content:""; width:34px; height:20px; border-radius:12px; background:radial-gradient(circle at 10px center,white 6px,transparent 7px),#49615a }
+.hero [aria-checked=true]::after { background:radial-gradient(circle at 24px center,#0c3823 6px,transparent 7px),var(--green) }
+#welcome { padding-block:clamp(30px,7vh,80px) }
+#welcome p { max-width:350px }
+#authMessage { margin-top:14px; font-size:14px }
+#signInOptions { display:grid; max-width:340px; gap:10px; margin-top:24px }
+#signInOptions button { margin:0 }
+#emailOption, .authForm { background:#122e29 }
+.authForm { border-radius:16px; padding:16px; display:grid; gap:14px; min-width:0 }
+.authForm label, .authForm p { font-size:14px }
+.authForm input { width:100%; padding:10px 12px; border:1px solid #627871; border-radius:9px; background:#10211e; margin-top:5px; font-size:16px }
+.authForm .line { flex-wrap:wrap; gap:6px }
+#forgot { padding-inline:6px; color:var(--green); border:none; background:transparent; font-size:14px }
+#forgot:hover { text-decoration:underline }
+#passwordSetup, #setupStatus { margin:0 0 16px }
+#passwordSetup summary { color:var(--green); cursor:pointer; width:fit-content; font-weight:600; padding:6px 0 }
+#setupForm { max-width:400px; margin-top:8px }
+.identity { font-size:14px; color:var(--muted); margin:0 0 18px; overflow-wrap:anywhere }
+.badge { flex-shrink:0; font-size:11px; letter-spacing:.08em; color:#ffd394 }
+.badge.good { color:var(--green) }
+.badge::before { content:""; display:inline-block; margin-right:7px; width:8px; height:8px; background:currentColor; border-radius:50% }
+#notice { padding:14px 20px; margin-bottom:16px; background:#553e28; border-radius:14px; color:#ffdfa7 }
+nav { padding:8px; gap:4px; margin:22px 0; background:#192623; border-radius:18px }
+nav button { background:none; border:none; flex:1; color:var(--muted); min-height:46px }
+nav [aria-pressed=true] { background:#30483e; color:var(--green) }
+.panel { padding:clamp(20px,4vw,40px); background:#192522; border:1px solid var(--line); border-radius:24px }
+#player,#health { display:grid; grid-template-columns:minmax(0, .92fr) minmax(0,1.08fr); gap:5%; align-items:center }
+#health { align-items:start }
+.cover { max-width:370px; width:100%; margin:auto }
+.cover img { display:block; object-fit:cover; width:100%; aspect-ratio:1; border-radius:20px }
+.playback { min-width:0 }
+#devicePicker { text-align:left; margin-bottom:12px; border:1px solid var(--line); border-radius:15px; background:var(--bg) }
+#devicePicker summary { cursor:pointer; display:flex; align-items:center; gap:9px; padding:12px; color:var(--green); list-style:none }
+#devicePicker summary::-webkit-details-marker { display:none }
+#devicePicker svg { width:20px; height:20px; flex:none }
+#device { font-size:14px; font-weight:600; overflow-wrap:anywhere; flex:1 }
+.pickerLabel { font-size:13px; color:var(--muted) }
+.pickerLabel::after { content:""; display:inline-block; width:6px; height:6px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); margin:0 3px 3px 10px }
+#devicePicker[open] .pickerLabel::after { transform:rotate(225deg); margin-bottom:0 }
+#devicePicker .line { border-top:1px solid var(--line); padding:8px 12px; font-size:14px }
+#devicePicker button { font-size:14px; padding:8px 12px }
+#deviceList { display:grid; gap:6px; padding-inline:10px }
+#deviceList button { display:flex; align-items:center; justify-content:space-between; gap:8px; text-align:left; overflow-wrap:anywhere }
+#deviceList small { display:block; font-weight:400 }
+#deviceList [aria-current=true] { background:#18332a; color:var(--green); opacity:1; border-color:#34614a }
+#devicePicker p { margin:10px 14px 14px }
+#deviceReceipt:empty { display:none }
+#seek { margin:20px 0 0; width:100% }
+input[type=range] { cursor:pointer; height:24px }
+.times,.note,footer,small { font-size:13px; color:var(--muted) }
+.times { font-variant-numeric:tabular-nums }
+.transport { justify-content:center; gap:24px; margin:10px 0 18px }
+.transport button { padding:0; width:48px; height:48px; display:grid; place-items:center; border-radius:50% }
+.transport #play { width:62px; height:62px }
+svg { width:25px; height:25px; fill:currentColor }
+.volume { font-size:14px; margin-bottom:18px }
+.volume input { flex:1; width:100% }
+.volume output { min-width:39px; text-align:right }
+.full { width:100% }
+.note { margin:8px 0 14px }
+[role=status] { color:var(--green); font-size:14px; overflow-wrap:anywhere; margin-top:12px }
+.error { color:#ffb9a4 !important }
+.row,dt,dd,article { padding:15px 0; border-bottom:1px solid var(--line) }
+.row>span,.row>label { flex:1 }
+input[type=checkbox] { cursor:pointer; width:23px; height:23px }
+.row input[type=text] { width:70%; font-family:monospace; font-size:14px }
+.row a { color:var(--green) }
+.save { justify-content:flex-end; padding-top:22px }
+dl { display:grid; grid-template-columns:auto 1fr; font-size:14px }
+dt { color:var(--muted) }
+dd { text-align:right; margin:0; overflow-wrap:anywhere }
+article p { font-size:14px; margin-top:4px }
+article b { color:var(--green); text-transform:capitalize }
+footer { margin:30px 0; text-align:center; font-size:11px }
+footer span { padding:0 6px }
+@media(max-width:720px) {
+  body { padding-inline:14px }
+  header { padding:16px 0 }
+  .brand { font-size:20px; gap:7px }
+  .brand img { width:33px; height:33px }
+  header .line { gap:5px }
+  button { font-size:14px; padding:9px 12px }
+  header button { padding-inline:9px; font-size:13px }
+  .landscape { padding:26px 20px; background-size:100% 100%,100% 100%; background-position:center,15vw center; border-radius:21px }
+  .hero h1 { font-size:40px }
+  .hero p { font-size:14px; max-width:62% }
+  .identity { font-size:12px }
+  .badge { font-size:10px }
+  nav { padding:5px; margin:14px 0 }
+  nav button { padding:7px 0; font-size:13px }
+  #player,#health { display:flex; flex-direction:column; gap:22px; align-items:stretch }
+  .cover { max-width:220px }
+  .playback { text-align:center }
+  .row { font-size:14px }
+  .row input[type=time],select { padding-inline:8px }
+  #uris .row { flex-wrap:wrap; gap:8px }
+  .row input[type=text] { width:100%; order:3 }
+  #welcome { background-image:linear-gradient(90deg,#103c35,#103c35d9 45%,#103c3540),url(./sunrise.svg) }
+  #welcome p { max-width:240px }
+}
