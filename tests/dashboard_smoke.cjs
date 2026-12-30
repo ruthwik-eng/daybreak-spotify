@@ -60,7 +60,7 @@ async function test(){
         trackName:"Morning devotional",artistNames:"Test artist",
         volumePercent:45,durationMs:240000,progressMs:5000,isPlaying:true,trackId:"a".repeat(22)});
       await setDoc(doc(db,"alarmHistory/demo"),{status:"playing",at:serverTimestamp(),message:"Test alarm."});
-      const page=await browser.newPage({serviceWorkers:"block"});
+      const page=await browser.newPage({serviceWorkers:"block",hasTouch:true});
       page.setDefaultTimeout(9000);
       page.on("pageerror",e=>errors.push(e.message));
       page.on("console",m=>{if(m.type()==="error" && !m.text().startsWith("Failed to load resource"))console.log(m.text().slice(0,150))});
@@ -131,7 +131,8 @@ async function test(){
       await click("#save");
       await wait("#saved","Check Monday");
       await page.locator("#uri-monday").fill("https://open.spotify.com/playlist/"+"b".repeat(22)+"?foo");
-      await click("#save");
+      assert.equal(await page.locator("#save").evaluate(el=>getComputedStyle(el).webkitTapHighlightColor),"rgba(0, 0, 0, 0)");
+      await page.locator("#save").tap();
       await wait("#saved","Saved.");
       const schedule=(await require("firebase/firestore").getDoc(doc(db,"automation/schedule"))).data();
       assert.equal(schedule.days.friday.time,"06:12");
@@ -140,6 +141,56 @@ async function test(){
       await beat();
       await tab("player");
       await page.setViewportSize({width:390,height:844});
+      const slider=page.locator("#seek");
+      await slider.evaluate(el=>el.scrollIntoView({block:"center"}));
+      const box=await slider.boundingBox();
+      const touch=await page.context().newCDPSession(page);
+      const finger=(type,x,y=0)=>touch.send("Input.dispatchTouchEvent",{
+        type,touchPoints:x==null?[]:[{x:box.x+box.width*x,y:box.y+box.height/2+y}]
+      });
+      const value=async()=>Number(await slider.inputValue());
+      const seeks=async()=>(await getDocs(collection(db,"commands"))).docs.filter(
+        d=>d.data().session==="browser" && d.data().action==="seek");
+      assert(box.height>=44);
+      const before=await value();
+      await page.waitForTimeout(180);
+      assert((await value())>before,"playback progress should advance between one-second ticks");
+      await finger("touchStart",.12);
+      await finger("touchMove",.5,32);
+      await page.waitForFunction(()=>document.getElementById("seek").valueAsNumber>115000);
+      assert(Math.abs(await value()-120000)<2000,"drag outside track");
+      await finger("touchCancel");
+      assert((await value())<60000,"cancel should restore original position");
+      await finger("touchStart",.15);
+      for(const fraction of [.3,.5,.72]){
+        await finger("touchMove",fraction);
+        await page.waitForFunction(x=>Math.abs(document.getElementById("seek").valueAsNumber/240000-x)<.04,fraction);
+      }
+      assert.equal((await seeks()).length,0,"no intermediate commands");
+      await finger("touchEnd");
+      await wait("#receipt","Sent.");
+      const sent=await seeks();
+      assert.equal(sent.length,1);
+      const target=sent[0].data().positionMs;
+      assert(Math.abs(target/240000-.72)<.04);
+      await setDoc(status,{progressMs:8000,updatedAt:serverTimestamp()},{merge:true});
+      await page.waitForTimeout(1100);
+      assert((await value())>=target,"stale snapshot reset the thumb");
+      await setDoc(sent[0].ref,{status:"success",message:"Seek confirmed",updatedAt:serverTimestamp()},{merge:true});
+      await wait("#receipt","Seek confirmed");
+      assert((await value())>=target);
+      await setDoc(status,{progressMs:target+1000,updatedAt:serverTimestamp()},{merge:true});
+      await finger("touchStart",.25);
+      await setDoc(status,{trackId:"c".repeat(22),trackName:"New track",progressMs:0,updatedAt:serverTimestamp()},{merge:true});
+      await wait("#track","New track");
+      await finger("touchEnd");
+      await page.waitForTimeout(250);
+      assert(await slider.isEnabled(),"cancel must not start a second seek");
+      assert.equal((await seeks()).length,1,"changed track must cancel drag");
+      await setDoc(status,{trackId:"a".repeat(22),trackName:"Morning devotional",updatedAt:serverTimestamp()},{merge:true});
+      await wait("#track","Morning devotional");
+      await beat();
+      console.log("Touch preview, release, stale status, cancellation, track change and tap highlights passed.");
       await click("#devicePicker summary");
       assert(await page.locator('[data-device-id="pc"]').isDisabled());
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"device picker overflow");

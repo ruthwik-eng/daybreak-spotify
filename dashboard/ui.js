@@ -42,14 +42,37 @@ for(const btn of document.querySelectorAll("nav button")) btn.onclick = () => {
 
 export function dashboard(api) {
   let health = {}, player = {}, enabled, plan, applied, dirty=false, busy=false, saving=false;
-  let stateReady=false, switchBusy=false, volumeDirty=false, seeking=false, touched=0;
+  let stateReady=false, switchBusy=false, volumeDirty=false, touched=0;
   let revision=null, conflict=false, playerAt=0, lastCommand="", active=true;
-  let switchError="", seekTrack="";
+  let switchError="", drag=null, pendingSeek=null, frame=0;
+  const seek=$("seek"), seekArea=$("seekArea");
   const online = () => navigator.onLine && !!health.agentOnline && !!health.lastSeenAt &&
     Date.now() - health.lastSeenAt.toMillis() < 40000 && Date.now() - touched < 40000;
   function receipt(text,error=false) {
     lastCommand=text;
     for (const id of ["receipt","healthReceipt"]) show(id,text,error);
+  }
+  function paintSeek(position){
+    const value=Math.max(0,Math.min(player.durationMs||0,Math.round(position)));
+    if(seek.valueAsNumber!==value) seek.value=value;
+    seek.style.setProperty("--progress",100*value/(player.durationMs||1)+"%");
+    const elapsed=seconds(value);
+    if($("elapsed").textContent!==elapsed) {
+      show("elapsed",elapsed);
+      seek.setAttribute("aria-valuetext",elapsed+" of "+seconds(player.durationMs||0));
+    }
+  }
+  function drawProgress(){
+    if(!active || drag || $("player").hidden) return;
+    const now=Date.now();
+    const playing=player.isPlaying && online() && now-playerAt<45000;
+    const position=pendingSeek?.position ?? player.progressMs ?? 0;
+    const since=pendingSeek?.at ?? playerAt;
+    const progress=position+(playing ? Math.max(0,now-since) : 0);
+    paintSeek(progress);
+    if(!frame && playing && progress<player.durationMs){
+      frame=requestAnimationFrame(()=>{frame=0;drawProgress()});
+    }
   }
   function renderDevices(){
     const choices=player.devices || [];
@@ -114,7 +137,8 @@ export function dashboard(api) {
     for(const button of $("deviceList").children)
       button.disabled=!ready || button.dataset.deviceId===player.activeDeviceId;
     $("volume").disabled=!ready || !device || !Number.isInteger(player.volumePercent);
-    $("seek").disabled=!ready || !device || !player.durationMs || !player.trackId;
+    seek.disabled=!ready || !device || !player.durationMs || !player.trackId;
+    if(seek.disabled && drag) cancelDrag();
     $("save").disabled=!dirty || saving || conflict || !navigator.onLine || !plan;
     $("reset").disabled=!plan || saving;
     let warning = switchError || health.scheduleError || "";
@@ -126,11 +150,7 @@ export function dashboard(api) {
     $("notice").hidden=!warning;
     if(!lastCommand) show("receipt",up && ready ? "Ready to play." : "Waiting for Spotify.");
     nextAlarm();
-    if(!seeking) {
-      const progress=Math.min(player.durationMs||0,(player.progressMs||0)+(up && player.isPlaying ? Math.max(0,Date.now()-playerAt) : 0));
-      $("seek").value=progress;
-      show("elapsed",seconds(progress));
-    }
+    drawProgress();
   }
   function fill() {
     if(!plan) return;
@@ -186,8 +206,17 @@ export function dashboard(api) {
       const result=await api.send(action,payload,health,report);
       if(!active) return;
       report(result.message,result.status!=="success");
+      if(action==="seek" && pendingSeek){
+        if(result.status==="success"){
+          pendingSeek.confirmedAt=result.updatedAt?.toMillis() ?? Date.now();
+          if(playerAt>=pendingSeek.confirmedAt) pendingSeek=null;
+        }else pendingSeek=null;
+      }
       if(action==="set_volume" && result.status==="success") volumeDirty=false;
-    }catch(e){if(active) report(e.message,true)}
+    }catch(e){
+      if(action==="seek") pendingSeek=null;
+      if(active) report(e.message,true);
+    }
     finally{busy=false;if(active) update()}
   }
   for(const btn of document.querySelectorAll("[data-action]")) btn.onclick=()=>{
@@ -196,15 +225,55 @@ export function dashboard(api) {
     send(action,action==="set_volume"?{volumePercent:Number($("volume").value)}:{});
   };
   $("volume").oninput=()=>{volumeDirty=true;show("level",$("volume").value+"%")};
-  $("seek").oninput=()=>{
-    if(!seeking) seekTrack=player.trackId;
-    seeking=true;show("elapsed",seconds($("seek").value));
+  function commitSeek(position){
+    if(seek.disabled || busy || !online()) return drawProgress();
+    const positionMs=Math.max(0,Math.min(Math.round(position),player.durationMs-1));
+    // Keep the chosen position until the agent reports a post-command snapshot.
+    pendingSeek={position:positionMs,at:Date.now()};
+    send("seek",{positionMs,trackId:player.trackId});
+  }
+  function cancelDrag(){
+    if(!drag) return;
+    const id=drag.id;
+    drag=null;
+    if(seekArea.hasPointerCapture(id)) seekArea.releasePointerCapture(id);
+    drawProgress();
+  }
+  function preview(event){
+    const fraction=(event.clientX-drag.left)/drag.width;
+    paintSeek(fraction*player.durationMs);
+  }
+  // Capture on the wrapper: native touch changes must not also submit a seek.
+  seekArea.onpointerdown=event=>{
+    if(seek.disabled || !event.isPrimary || event.button!==0 || drag) return;
+    event.preventDefault();
+    const rect=seek.getBoundingClientRect();
+    const thumb=parseFloat(getComputedStyle(seek).getPropertyValue("--thumb")) || 0;
+    drag={id:event.pointerId,left:rect.left+thumb/2,width:Math.max(1,rect.width-thumb)};
+    seekArea.setPointerCapture(event.pointerId);
+    preview(event);
   };
-  $("seek").onchange=()=>{
-    seeking=false;
-    if(seekTrack!==player.trackId) return receipt("Track changed. Seek again.",true);
-    send("seek",{positionMs:Math.min(Number($("seek").value),player.durationMs-1),trackId:seekTrack});
+  seekArea.onpointermove=event=>{if(drag?.id===event.pointerId) preview(event)};
+  seekArea.onpointerup=event=>{
+    if(drag?.id!==event.pointerId) return;
+    preview(event);
+    drag=null;
+    commitSeek(seek.valueAsNumber);
   };
+  seekArea.onpointercancel=seekArea.onlostpointercapture=event=>{
+    if(drag?.id===event.pointerId) cancelDrag();
+  };
+  seek.onkeydown=event=>{
+    const steps={ArrowLeft:-5000,ArrowDown:-5000,ArrowRight:5000,ArrowUp:5000};
+    if(Object.hasOwn(steps,event.key) && !drag){
+      event.preventDefault();
+      commitSeek(seek.valueAsNumber+steps[event.key]);
+    }
+  };
+  // Preserve native keyboard and assistive-technology changes.
+  seek.onchange=()=>{if(!drag) commitSeek(seek.valueAsNumber)};
+  const playerTab=document.querySelector('[data-tab="player"]');
+  playerTab.addEventListener("click",drawProgress);
   const timer=setInterval(update,1000);
   update();
   function details(){
@@ -223,7 +292,13 @@ export function dashboard(api) {
     }
   }
   return {
-    stop(){active=false;clearInterval(timer)},
+    stop(){
+      active=false;
+      playerTab.removeEventListener("click",drawProgress);
+      clearInterval(timer);
+      cancelAnimationFrame(frame);
+      cancelDrag();
+    },
     control(value){enabled=value;stateReady=true;update()},
     schedule(data){
       const next=data || applied;
@@ -246,6 +321,8 @@ export function dashboard(api) {
     },
     player(data){
       const changed=data.activeDeviceId!==player.activeDeviceId;
+      const newPlayback=changed || data.trackId!==player.trackId || data.session!==player.session;
+      if(newPlayback) cancelDrag();
       const redraw=changed || data.deviceError!==player.deviceError ||
         JSON.stringify(data.devices)!==JSON.stringify(player.devices);
       if(changed) {
@@ -255,6 +332,7 @@ export function dashboard(api) {
       player=data;
       details();
       playerAt=data.updatedAt?.toMillis()||Date.now();
+      if(newPlayback || playerAt>=pendingSeek?.confirmedAt) pendingSeek=null;
       show("device",data.activeDeviceId ? data.deviceName : "Choose a device");
       if(redraw) renderDevices();
       show("track",data.trackName||"Nothing playing");
@@ -267,7 +345,8 @@ export function dashboard(api) {
         $("volume").value=data.volumePercent??0;
         show("level",data.volumePercent==null?"N/A":data.volumePercent+"%");
       }
-      $("seek").max=data.durationMs||1;
+      seek.max=data.durationMs||1;
+      seek.setAttribute("aria-valuetext",seconds(seek.valueAsNumber)+" of "+seconds(data.durationMs||0));
       show("duration",seconds(data.durationMs||0));
       update();
     },

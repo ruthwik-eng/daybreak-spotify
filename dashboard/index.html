@@ -78,7 +78,9 @@
           </details>
           <h2 id="track">Nothing playing</h2>
           <p id="artist"></p>
-          <input type="range" aria-label="Seek in track" id="seek" min="0" max="1" value="0" disabled>
+          <div id="seekArea">
+            <input type="range" aria-label="Seek in track" id="seek" min="0" max="1" value="0" disabled>
+          </div>
           <div class="line times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
           <div class="transport">
             <button data-action="previous" aria-label="Previous" title="Previous" disabled><svg viewBox="0 0 24 24"><path d="M5 4h3v16H5zm14 0L8 12l11 8z"/></svg></button>
