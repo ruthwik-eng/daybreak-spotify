@@ -336,15 +336,17 @@ without starting audio. Use Install app or your browser's Add to Home Screen.
 - **Volume**: drag or use the arrow keys. The first change goes to Spotify
   immediately. While waiting for confirmation, only the newest adjustment is
   kept. The control targets the active device and does not change alarm volume.
-- **Player > Lyrics**: open the current song in Spotify and select Lyrics
-  there for live lyrics when available. Daybreak does not fetch lyrics from
-  Spotify or other services. For your own timed lyrics, choose a folder once
-  per browser session in **My timed lyrics**. Files named `Artist - Title.lrc`
-  or `SpotifyTrackID.lrc` match automatically when the track changes. Use
-  unique filenames, UTF-8 and timestamps like `[01:23.45]` (256 KB per file).
-  Matched or individually chosen files are saved by account and track in
-  this browser only. Remove clears a saved match. Playback position is
-  estimated between agent updates.
+- **Player > Lyrics**: timed lines follow playback inside Daybreak. Tap a
+  line to seek. The view respects reduced motion. Spotify's playback API
+  does not supply lyrics; Daybreak does not fetch them from other services.
+  In **Add or manage lyrics**, paste lyrics you have permission to use and
+  select **Sync with song**. For plain text, start playback at the beginning
+  and mark each line as it starts. Timed LRC text needs no extra taps.
+  Alternatively, import a folder of UTF-8 `.lrc` files (256 KB each) named
+  `Artist - Title.lrc` or `SpotifyTrackID.lrc`. A local snapshot is saved for
+  this browser and account, not uploaded. Reimport to refresh changed files.
+  **Remove** clears a track override; **Forget folder** clears the snapshot.
+  Progress is estimated between updates from the laptop.
 - **Playlists**: the agent refreshes Spotify playlist names and cover URLs
   every 15 minutes and on Refresh. Click a cover or Liked Songs to browse
   inside Daybreak. Filter by song or artist as pages load, or use Search to

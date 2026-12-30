@@ -54,6 +54,24 @@ function parseLyrics(text){
   }
   return rows.sort((a,b)=>a.at-b.at);
 }
+// Keep the folder snapshot local to this browser and signed-in account.
+function lyricFiles(uid, files){
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open("daybreak-lyrics",1);
+    request.onupgradeneeded=()=>request.result.createObjectStore("folders");
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{
+      const db=request.result;
+      const tx=db.transaction("folders",files===undefined?"readonly":"readwrite");
+      const store=tx.objectStore("folders");
+      const op=files===undefined?store.get(uid):files===null?store.delete(uid):store.put(files,uid);
+      tx.oncomplete=()=>resolve(op.result);
+      tx.onabort=()=>reject(tx.error);
+      db.close();
+    };
+  });
+}
+
 function playlistCover(url){
   if(url==="liked"){
     const heart=document.createElement("span");
@@ -75,6 +93,8 @@ export function dashboard(api,uid) {
   let lyrics=[], lyricIndex=-2, lyricKey="", library=new Map();
   const picker=$("dayPicker"), choices=$("dayChoices");
   let folder=new Map(), readVersion=0, likedAvailable=false;
+  let folderVersion=0, timing=null, folderMatch=false;
+  const rail=$("lyricRail"), lines=$("lines");
   let health = {}, player = {}, enabled, plan, applied, dirty=false, busy=false, saving=false;
   let stateReady=false, switchBusy=false, touched=0;
   let queuedVolume=null, pendingVolume=null, volumePointer=null;
@@ -88,8 +108,22 @@ export function dashboard(api,uid) {
     lastCommand=text;
     for (const id of ["receipt","healthReceipt"]) show(id,text,error);
   }
+  function centerLine(snap=false){
+    const focus=rail.children[Math.max(0,lyricIndex)];
+    if(!focus || !lines.clientHeight) return;
+    const y=lines.clientHeight/2-focus.offsetTop-focus.offsetHeight/2;
+    if(snap) rail.classList.add("snap");
+    rail.style.transform="translateY("+y+"px)";
+    if(snap){
+      void rail.offsetHeight;
+      rail.classList.remove("snap");
+    }
+  }
+  const resizeLyrics=new ResizeObserver(()=>centerLine(true));
+  resizeLyrics.observe(lines);
+  resizeLyrics.observe(rail);
   function paintLyrics(value){
-    if(!lyrics.length || !$("lyrics").open) return;
+    if(!lyrics.length || !$("lyrics").open || lines.hidden) return;
     let low=0,high=lyrics.length;
     while(low<high){
       const middle=(low+high)>>1;
@@ -97,20 +131,99 @@ export function dashboard(api,uid) {
       else high=middle;
     }
     if(low-1===lyricIndex) return;
+    const last=lyricIndex;
+    if(last>=0) rail.children[last].removeAttribute("id");
     lyricIndex=low-1;
-    show("previousLine",lyrics[low-2]?.words||"");
-    show("currentLine",lyrics[low-1]?.words||"...");
-    show("nextLine",lyrics[low]?.words||"");
+    if(lyricIndex>=0) rail.children[lyricIndex].id="currentLine";
+    centerLine(last===-2 || !!drag || Math.abs(last-lyricIndex)>1);
   }
-  function loadLyrics(text){
+  function loadLyrics(text,fromFolder=false){
     lyrics=parseLyrics(text);
+    folderMatch=fromFolder;
     lyricIndex=-2;
-    $("lines").hidden=$("removeLyrics").hidden=!lyrics.length;
-    show("lyricsInfo",lyrics.length?"Timed lyrics from this device.":"");
+    rail.replaceChildren();
+    const nodes=document.createDocumentFragment();
+    for(const row of lyrics){
+      const button=document.createElement("button");
+      button.textContent=row.words||"· · ·";
+      button.dir="auto";
+      button.tabIndex=-1;
+      button.setAttribute("aria-label","Seek to "+seconds(Math.max(0,row.at))+" · "+button.textContent);
+      button.onclick=()=>commitSeek(row.at);
+      nodes.append(button);
+    }
+    rail.append(nodes);
+    lines.hidden=!lyrics.length || !!timing;
+    $("removeLyrics").hidden=!lyrics.length || fromFolder;
+    show("lyricBadge",lyrics.length?"Synced":"");
+    show("lyricsInfo",lyrics.length?"Tap a line to jump to it.":lyricKey?
+      "No timed lyrics saved for this song. Paste lyrics or import your own files below.":"Choose a song to get started.");
     paintLyrics(seek.valueAsNumber);
   }
+  function saveLyrics(text){
+    loadLyrics(text);
+    $("localLyrics").open=false;
+    try{localStorage.setItem(lyricKey,text)}catch{show("lyricsInfo","Storage unavailable. Lyrics loaded for this session only.")}
+  }
+  function endTiming(){
+    timing=null;
+    $("timing").hidden=true;
+    $("localLyrics").hidden=false;
+    lines.hidden=!lyrics.length;
+    show("timingLine","");
+    show("timingStep","");
+    show("lyricBadge",lyrics.length?"Synced":"");
+    paintLyrics(seek.valueAsNumber);
+  }
+  function timingStep(){
+    const i=timing.timestamps.length;
+    show("timingStep","Line "+(i+1)+" of "+timing.words.length+" · Tap when this line starts.");
+    show("timingLine",timing.words[i]);
+    $("undoLine").disabled=!i;
+    show("markLine",i===timing.words.length-1?"Mark and save":"Mark line now");
+  }
+  $("startTiming").onclick=()=>{
+    const text=$("lyricText").value.trim();
+    if(!lyricKey || !text || text.length>65536)
+      return show("lyricsInfo","Choose a song and paste up to 65,536 characters.",true);
+    ++readVersion;
+    if(parseLyrics(text).length){
+      saveLyrics(text);
+      $("lyricText").value="";
+      return;
+    }
+    timing={words:text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),timestamps:[]};
+    lines.hidden=$("localLyrics").hidden=true;
+    $("timing").hidden=false;
+    show("lyricsInfo","Start playback at the beginning, then mark each line.");
+    show("lyricBadge","Timing");
+    timingStep();
+  };
+  $("undoLine").onclick=()=>{timing.timestamps.pop();timingStep()};
+  $("cancelTiming").onclick=()=>{
+    endTiming();
+    show("lyricsInfo","Timing cancelled.");
+    matchFolder(player);
+  };
+  $("markLine").onclick=()=>{
+    if(!timing) return;
+    const ms=Math.round(seek.valueAsNumber);
+    if(!player.isPlaying || !online() || seek.disabled || drag || pendingSeek)
+      return show("lyricsInfo","Wait for playback to start before marking a line.",true);
+    if(ms<=(timing.timestamps.at(-1)??-1))
+      return show("lyricsInfo","Mark after the previous line or undo it.",true);
+    timing.timestamps.push(ms);
+    show("lyricsInfo","");
+    if(timing.timestamps.length<timing.words.length) return timingStep();
+    const text=timing.timestamps.map((t,i)=>"["+seconds(t)+"."+String(t%1000).padStart(3,"0")+"]"+timing.words[i]).join("\n");
+    endTiming();
+    $("lyricText").value="";
+    saveLyrics(text);
+  };
+  endTiming();
+  loadLyrics("");
   const normalize=name=>name.normalize("NFC").trim().toLowerCase().replace(/\s+/g," ");
-  async function readLyrics(file){
+  async function readLyrics(file,fromFolder=false){
     const key=lyricKey, version=++readVersion;
     if(!key || !file) return;
     if(file.size>262144) return show("lyricsInfo","Choose a file under 256 KB.",true);
@@ -121,42 +234,69 @@ export function dashboard(api,uid) {
     }
     if(!active || key!==lyricKey || version!==readVersion) return;
     if(!parseLyrics(text).length) return show("lyricsInfo","No timed lines found. Use [mm:ss.xx] timestamps.",true);
-    loadLyrics(text);
-    try{localStorage.setItem(key,text)}catch{show("lyricsInfo","Storage unavailable. Lyrics loaded for this session only.")}
+    if(fromFolder) loadLyrics(text,true);
+    else saveLyrics(text);
   }
   function matchFolder(track){
-    if(!folder.size || !lyricKey || lyrics.length) return;
+    if(!folder.size || !lyricKey || lyrics.length || timing) return;
     const artists=track.artistNames||"";
     const file=folder.get(track.trackId) || folder.get(normalize(artists+" - "+track.trackName)) ||
       folder.get(normalize(artists.split(", ")[0]+" - "+track.trackName));
-    if(file) readLyrics(file);
-    else show("lyricsInfo","No matching timed lyrics in this folder.");
+    if(file) readLyrics(file,true);
+    else show("lyricsInfo","No folder match for this song. You can paste and sync it below.");
   }
-  $("lyricFolder").onchange=event=>{
-    folder.clear();
+  function useFolder(files){
+    ++readVersion;
+    if(folderMatch) loadLyrics("");
+    folder=files;
+    $("clearFolder").hidden=!folder.size;
+    show("folderInfo",folder.size?Array.from(folder.values()).filter(Boolean).length+" unique timed files.":"");
+    matchFolder(player);
+  }
+  lyricFiles(uid).then(files=>{
+    if(active && !folderVersion && files instanceof Map && !timing) useFolder(files);
+  }).catch(()=>{if(active) show("folderInfo","Folder storage unavailable. You can still use this session.")});
+  $("lyricFolder").onchange=async event=>{
+    const files=new Map();
     for(const file of event.target.files){
-      if(!/\.lrc$/i.test(file.name)) continue;
+      if(!/\.lrc$/i.test(file.name) || file.size>262144) continue;
       const stem=file.name.slice(0,-4);
       const key=/^[a-zA-Z0-9]{22}$/.test(stem)?stem:normalize(stem);
-      folder.set(key,folder.has(key)?null:file);
+      files.set(key,files.has(key)?null:file.slice());
     }
     event.target.value="";
-    show("folderInfo",Array.from(folder.values()).filter(Boolean).length+" unique timed files available this session.");
-    matchFolder(player);
+    if(!files.size) return show("folderInfo","No .lrc files under 256 KB found.",true);
+    const version=++folderVersion;
+    useFolder(files);
+    try{await lyricFiles(uid,files)}
+    catch{if(active && version===folderVersion) show("folderInfo","Folder available for this session only.",true)}
+  };
+  $("clearFolder").onclick=async()=>{
+    const version=++folderVersion;
+    try{
+      await lyricFiles(uid,null);
+      if(active && version===folderVersion) useFolder(new Map());
+    }catch{if(active) show("folderInfo","Cannot clear folder storage.",true)}
   };
   function setTrack(track){
     ++readVersion;
+    endTiming();
+    $("lyricText").value="";
     const id=track.trackId;
     const valid=/^[a-zA-Z0-9]{22}$/.test(id);
     lyricKey=valid?"daybreak:lrc:"+uid+":"+id:"";
-    $("openTrack").hidden=$("lyricFile").disabled=!valid;
-    $("openTrack").href=valid?"https://open.spotify.com/track/"+id:"";
+    $("startTiming").disabled=$("lyricFile").disabled=!valid;
     let text="";
     try{if(valid) text=localStorage.getItem(lyricKey)||""}catch{}
     loadLyrics(text);
     matchFolder(track);
   }
-  $("lyrics").ontoggle=()=>paintLyrics(seek.valueAsNumber);
+  $("lyrics").ontoggle=()=>{
+    if($("lyrics").open){
+      paintLyrics(seek.valueAsNumber);
+      centerLine(true);
+    }
+  };
   $("lyricFile").onchange=event=>{
     readLyrics(event.target.files[0]);
     event.target.value="";
@@ -165,6 +305,7 @@ export function dashboard(api,uid) {
     ++readVersion;
     try{localStorage.removeItem(lyricKey)}catch{return show("lyricsInfo","Unable to remove saved lyrics.",true)}
     loadLyrics("");
+    matchFolder(player);
   };
   function previewDay(d){
     const input=$("uri-"+d), row=input.parentElement;
@@ -771,6 +912,12 @@ export function dashboard(api,uid) {
       show("pickerPlaylist","");
       $("filterLibrary").value="";
       folder.clear();
+      resizeLyrics.disconnect();
+      lyricKey="";
+      endTiming();
+      $("lyricText").value="";
+      $("clearFolder").hidden=true;
+      $("startTiming").disabled=$("lyricFile").disabled=true;
       show("folderInfo","");
       loadLyrics("");
       playerTab.removeEventListener("click",drawProgress);

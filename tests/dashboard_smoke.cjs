@@ -235,7 +235,22 @@ async function test(){
       await tab("player");
       await page.setViewportSize({width:390,height:844});
       await click("#lyrics > summary");
+      assert.equal(await page.locator("#lyrics a").count(),0);
+      await wait("#lyricsInfo","No timed lyrics");
       await click("#localLyrics summary");
+      await fill("#lyricText","First cue\nSecond cue");
+      await click("#startTiming");
+      await wait("#timingLine","First cue");
+      await click("#markLine");
+      await wait("#timingLine","Second cue");
+      await click("#undoLine");
+      await wait("#timingLine","First cue");
+      await click("#markLine");
+      await page.waitForTimeout(150);
+      await click("#markLine");
+      await wait("#currentLine","Second cue");
+      await click("#localLyrics summary");
+      await click("#removeLyrics");
       await page.evaluate(()=>{
         const batch=new DataTransfer();
         batch.items.add(new File(["[00:00.00]Folder test"],"Test artist - Morning devotional.lrc"));
@@ -249,6 +264,22 @@ async function test(){
       await page.locator("#lyricFile").setInputFiles({name:"timing.lrc",mimeType:"text/plain",
         buffer:Buffer.from("[00:00.00]Test A\n[01:00.50]Test B\n[02:00.00]Test C")});
       await wait("#currentLine","Test A");
+      await page.waitForTimeout(600);
+      assert(await page.locator("#currentLine").evaluate(el=>{
+        const r=el.getBoundingClientRect(),v=document.getElementById("lines").getBoundingClientRect();
+        return Math.abs(r.y+r.height/2-v.y-v.height/2)<3;
+      }),"active line centered");
+      assert.notEqual(await page.locator("#lyricRail").evaluate(el=>getComputedStyle(el).transitionDuration),"0s");
+      await page.emulateMedia({reducedMotion:"reduce"});
+      assert.equal(await page.locator("#lyricRail").evaluate(el=>getComputedStyle(el).transitionDuration),"0s");
+      await page.emulateMedia({reducedMotion:"no-preference"});
+      await setDoc(status,{isPlaying:false,progressMs:62500,updatedAt:serverTimestamp()},{merge:true});
+      await wait("#currentLine","Test B");
+      await page.waitForTimeout(650);
+      await page.locator("#lyrics").screenshot({path:path.join(root,".alarm-state","lyrics-mobile.png")});
+      await setDoc(status,{isPlaying:true,progressMs:5000,updatedAt:serverTimestamp()},{merge:true});
+      await wait("#currentLine","Test A");
+      await beat();
       const slider=page.locator("#seek");
       await slider.evaluate(el=>el.scrollIntoView({block:"center"}));
       const box=await slider.boundingBox();
@@ -300,7 +331,9 @@ async function test(){
       await setDoc(status,{trackId:"a".repeat(22),trackName:"Morning devotional",updatedAt:serverTimestamp()},{merge:true});
       await wait("#track","Morning devotional");
       await wait("#currentLine","Test A");
+      await click("#localLyrics summary");
       await click("#removeLyrics");
+      await wait("#currentLine","Folder test");
       await click("#lyrics > summary");
       const area=page.locator("#volumeArea");
       await area.evaluate(el=>el.scrollIntoView({block:"center"}));
@@ -363,6 +396,17 @@ async function test(){
         await setDoc(req.ref,{status:"success",message:"Confirmed "+action},{merge:true});
         await wait(message,"Confirmed "+action);
       }
+      await beat();
+      await page.reload();
+      await wait("#online","Agent online");
+      await tab("player");
+      await click("#lyrics > summary");
+      await wait("#currentLine","Folder test");
+      await click("#localLyrics summary");
+      await click("#clearFolder");
+      await wait("#lyricsInfo","No timed lyrics");
+      assert(await page.locator("#lines").isHidden());
+      console.log("In-app line timing, centered motion, reduced motion, folder restore and clearing passed.");
       await setDoc(health,{lastSeenAt:Timestamp.fromMillis(1)},{merge:true});
       await wait("#online","Agent offline");
       assert(await page.locator("[data-action=next]").isDisabled());

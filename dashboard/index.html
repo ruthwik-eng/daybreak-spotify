@@ -93,22 +93,33 @@
             <output id="level" for="volume">0%</output>
           </div>
           <details id="lyrics">
-            <summary>Lyrics</summary>
-            <div id="lines" hidden><p id="previousLine"></p><strong id="currentLine"></strong><p id="nextLine"></p></div>
-            <div class="line">
-              <a id="openTrack" target="_blank" rel="noopener noreferrer" hidden>Open current song in Spotify</a>
+            <summary>Lyrics <span id="lyricBadge"></span></summary>
+            <div id="lines" hidden>
+              <div id="lyricRail"></div>
             </div>
-            <p class="note">For live lyrics, select Lyrics in Spotify while the song plays, where available.</p>
             <p class="note" id="lyricsInfo" role="status"></p>
-            <button id="removeLyrics" hidden>Remove</button>
             <details id="localLyrics">
-              <summary>My timed lyrics</summary>
-              <p class="note">Choose a folder of your own .lrc files once per session. Name them Artist - Title.lrc or SpotifyTrackID.lrc. Matching files stay in this browser.</p>
+              <summary>Add or manage lyrics</summary>
+              <p class="note">Use lyrics you have permission to display. They stay in this browser.</p>
+              <label for="lyricText">Paste lyrics with a line break at each cue</label>
+              <textarea id="lyricText" rows="4" placeholder="Plain text or timed LRC text"></textarea>
+              <div class="line">
+                <button id="startTiming" disabled>Sync with song</button>
+                <button id="removeLyrics" hidden>Remove</button>
+              </div>
+              <p class="note">Or import a folder of timed .lrc files. Name them Artist - Title.lrc or SpotifyTrackID.lrc. Daybreak remembers the files on this device.</p>
               <input id="lyricFolder" type="file" webkitdirectory multiple aria-label="Choose timed lyrics folder">
               <p id="folderInfo" role="status"></p>
+              <button id="clearFolder" hidden>Forget folder</button>
               <label for="lyricFile">Or select one file for this song</label>
               <input id="lyricFile" type="file" accept=".lrc,text/plain" disabled>
             </details>
+            <div id="timing" hidden>
+              <p class="note" id="timingStep"></p>
+              <strong id="timingLine"></strong>
+              <button class="primary full" id="markLine">Mark line now</button>
+              <div class="line"><button id="undoLine">Undo</button><button id="cancelTiming">Cancel</button></div>
+            </div>
           </details>
           <button class="full" data-action="play_today" disabled>Play today's playlist on laptop</button>
           <p class="note">Starts at 100% Spotify volume. Other controls use the active device.</p>

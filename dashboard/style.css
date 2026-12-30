@@ -112,17 +112,36 @@ svg { width:25px; height:25px; fill:currentColor }
 #volumeArea { flex:1; min-width:0; margin:0 }
 .volume input { width:100% }
 .volume output { min-width:39px; text-align:right }
-#lyrics { margin-bottom:18px; text-align:left; padding:12px 16px; border:1px solid var(--line); border-radius:14px }
+#lyrics { margin-bottom:18px; text-align:left; padding:12px 16px; border:1px solid var(--line); border-radius:18px }
+#lyrics[open] { background:radial-gradient(ellipse at 8% 0%,#407c6259,transparent 72%),radial-gradient(ellipse at 100% 80%,#92755236,transparent 65%),#11201f }
+#lyricBadge { float:right; font-size:11px; text-transform:uppercase; letter-spacing:.12em; line-height:24px; color:var(--muted) }
+#lyricsInfo:empty { display:none }
+#lyricsInfo { color:#c3d7ca }
+#lyricText { width:100%; resize:vertical; font:inherit; color:inherit; background:#11201e; border:1px solid #547465; border-radius:12px; padding:12px; margin-block:6px 10px }
+#timingLine { display:block; font-size:22px; overflow-wrap:anywhere; margin:18px 0 }
+#markLine,#clearFolder { margin-bottom:12px }
+#clearFolder { display:block }
 #lyrics summary { cursor:pointer; color:var(--green); font-weight:600 }
 #localLyrics { font-size:14px; margin-top:12px }
 #localLyrics input { width:100%; font-size:14px; margin:8px 0 }
 #localLyrics input::file-selector-button { border:0; border-radius:8px; background:#30483e; padding:10px; color:inherit }
 #folderInfo { margin-bottom:12px }
-#openTrack { margin-top:12px }
-#lines { text-align:center; overflow-wrap:anywhere; margin:20px 0 }
-#lines p { min-height:1.5em; font-size:14px }
-#currentLine { display:block; font-size:20px; color:var(--green); margin:8px 0 }
-#openTrack, #library a { color:var(--green); font-size:14px }
+#lines { height:clamp(260px,41dvh,420px); position:relative; overflow:hidden; margin:12px 0;
+  mask-image:linear-gradient(transparent,#000 17%,#000 80%,transparent) }
+#lyricRail { position:absolute; inset:0 0 auto; transition:transform .52s cubic-bezier(.22,.78,.2,1) }
+#lyricRail button { display:block; border:0; background:none; width:100%; text-align:start; padding:11px 4px;
+  font-size:clamp(21px,2.3vw,29px); font-weight:700; letter-spacing:-.025em; line-height:1.35; overflow-wrap:anywhere;
+  transform-origin:left center; transform:scale(.92); opacity:.42; color:#e0f3eb; filter:blur(.65px);
+  transition:opacity .38s,transform .48s cubic-bezier(.22,.78,.2,1),filter .34s,color .32s }
+#lyricRail #currentLine { opacity:1; transform:scale(1); filter:none; color:#fff; text-shadow:0 0 24px #abffcf4a }
+@media(hover:hover) and (pointer:fine) {
+  #lyricRail button:not(#currentLine):hover { opacity:.68; filter:none }
+}
+#lyricRail.snap,#lyricRail.snap button { transition:none }
+@media(prefers-reduced-motion:reduce) {
+  #lyricRail,#lyricRail button { transition:none; filter:none }
+}
+#library a { color:var(--green); font-size:14px }
 #library { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr)); gap:16px; max-height:500px; overflow:auto; margin-bottom:24px; padding:6px }
 #library article { padding:0 0 12px; min-width:0; display:flex; flex-direction:column; gap:8px }
 #library a { text-decoration:none; overflow-wrap:anywhere; flex:1 }
