@@ -132,9 +132,32 @@
             <p>Run this once in PowerShell from the project folder on your laptop. Approve read access with the same Spotify account, then tap Refresh.</p>
             <code>.\.venv\Scripts\python.exe .\spotify_remote_agent.py --connect-playlists</code>
           </details>
-          <input id="filterLibrary" type="search" placeholder="Find a playlist" aria-label="Find a playlist">
-          <p id="noMatches" hidden>No matching playlists.</p>
-          <div id="library"></div>
+          <form id="songSearch" class="line">
+            <input id="songQuery" type="search" placeholder="Search Spotify for a song or artist" aria-label="Search Spotify for a song or artist" maxlength="120" required>
+            <button class="primary" id="findSong" disabled>Search</button>
+          </form>
+          <div id="collectionGrid">
+            <input id="filterLibrary" type="search" placeholder="Find a playlist" aria-label="Find a playlist">
+            <p id="noMatches" hidden>No matching playlists.</p>
+            <div id="library"></div>
+          </div>
+          <section id="songs" aria-labelledby="songTitle" hidden>
+            <div class="line">
+              <button id="backLibrary" type="button">&lsaquo; Library</button>
+              <a id="sourceLink" target="_blank" rel="noopener noreferrer" hidden>Open in Spotify</a>
+            </div>
+            <h2 id="songTitle"></h2>
+            <div class="line">
+              <p id="songDevice"></p>
+              <button id="showPlayer" type="button">Player</button>
+            </div>
+            <div id="songDevices" aria-label="Playback devices"></div>
+            <input id="filterSongs" type="search" placeholder="Filter songs or artists" aria-label="Filter songs or artists">
+            <p id="songInfo" role="status"></p>
+            <p id="songReceipt" role="status"></p>
+            <div id="songList" aria-label="Songs" tabindex="0"></div>
+            <button id="moreSongs" hidden>Load more</button>
+          </section>
           <h2>Daily playlists</h2>
           <p>Pick a day on a playlist above or paste a Spotify link below. Save week to apply.</p>
           <div id="uris"></div>

@@ -346,7 +346,14 @@ without starting audio. Use Install app or your browser's Add to Home Screen.
   this browser only. Remove clears a saved match. Playback position is
   estimated between agent updates.
 - **Playlists**: the agent refreshes Spotify playlist names and cover URLs
-  every 15 minutes and on Refresh. Click a cover to open it in Spotify.
+  every 15 minutes and on Refresh. Click a cover or Liked Songs to browse
+  inside Daybreak. Filter by song or artist as pages load, or use Search to
+  find a track across Spotify. Choose an available Connect device and tap a
+  song to play it immediately at the existing volume. Daybreak sends that
+  song followed by up to 49 more playable songs already loaded in list order.
+  Unavailable tracks are dimmed. The Player tab controls the active device.
+  Spotify handles the audio, not the browser. Only the separate Open in
+  Spotify link leaves Daybreak.
   Choose **Use on...** and **Save week** to assign a playlist. Nothing edits
   Spotify. The private Firestore library document only contains metadata.
   For the complete library, including private, followed and collaborative
@@ -354,7 +361,7 @@ without starting audio. Use Install app or your browser's Add to Home Screen.
   Approve the three read permissions with the same Spotify account, then
   tap **Refresh**. Repeat once if you previously approved playlists only.
   This separate grant under `.alarm-state` never replaces playback sign-in.
-  A live sync replaces any preview. The Liked Songs heart opens Spotify;
+  A live sync replaces any preview. The Liked Songs heart opens the list;
   once connected, you can assign it like a playlist. At alarm time Daybreak
   reads up to 100 playable saved songs in Spotify's returned order. Keep the
   library grant active when using Liked Songs. A playlist appearing in the

@@ -34,6 +34,16 @@ async function main(){
     await assertSucceeds(setDoc(doc(owner,'commands/'+crypto.randomUUID()),volume));
     await assertSucceeds(setDoc(doc(owner,'commands/'+crypto.randomUUID()),{...command,action:'refresh_library'}));
     await assertFails(setDoc(doc(other,id),command));
+    const browse={...command,action:"browse_tracks",source:"liked",offset:650};
+    const search={...command,action:"search_tracks",query:"Artist",offset:0};
+    const play={...command,action:"play_track",trackIds:["t".repeat(22)],deviceId:"pc"};
+    for(const c of [browse,search,play]){
+      await assertFails(setDoc(doc(other,id),c));
+      await assertSucceeds(setDoc(doc(owner,'commands/'+crypto.randomUUID()),c));
+    }
+    for(const c of [{...browse,source:"external"},{...browse,offset:-1},{...search,query:""},
+        {...play,deviceId:""},{...play,trackIds:[]},{...play,trackIds:["bad"]},{...play,volumePercent:80}])
+      await assertFails(setDoc(req,c));
     await assertFails(setDoc(doc(owner,health),{agentOnline:true}));
     await assertFails(setDoc(req,{...command, action:'set_volume',volumePercent:101}));
     await assertFails(setDoc(req,{...command, requestedAt:Timestamp.fromMillis(100)}));

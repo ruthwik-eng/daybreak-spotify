@@ -302,7 +302,13 @@ class DeviceSwitchError(Exception):
     """A safe, user-facing failure when selecting a Spotify Connect target."""
 
 
+class LibraryError(Exception):
+    """A safe message for the track browser."""
+
+
 def public_error(exc):
+    if isinstance(exc, LibraryError):
+        return str(exc)
     if isinstance(exc, DeviceSwitchError):
         return str(exc)
     if isinstance(exc, (SpotifyOauthError, alarm.AuthenticationError)) or getattr(exc, "http_status", None) == 401:
@@ -350,7 +356,68 @@ def switch_device(sp: spotipy.Spotify, device_id: str) -> str:
     raise DeviceSwitchError("Spotify hasn't confirmed the switch. Refresh Devices to check.")
 
 
+BROWSE_ACTIONS = ("browse_tracks", "search_tracks")
+
+
+def track_page(reader, action, command):
+    """Fetch a bounded page of display metadata. Never send Spotify tokens or audio."""
+    offset = command.get("offset")
+    search = action == "search_tracks"
+    if type(offset) is not int or not 0 <= offset <= (990 if search else 100000):
+        raise ValueError("Invalid offset.")
+    if reader is None:
+        raise LibraryError("Connect your Spotify library on the laptop first.")
+    try:
+        if search:
+            query = command.get("query")
+            if not isinstance(query, str) or not 1 <= len(query.strip()) <= 120:
+                raise ValueError("Invalid search.")
+            page = reader.search(q=query.strip(), type="track", limit=10, offset=offset)["tracks"]
+        else:
+            source = command.get("source")
+            if source == "liked":
+                page = reader.current_user_saved_tracks(limit=50, offset=offset)
+            elif isinstance(source, str) and re.fullmatch("[A-Za-z0-9]{22}", source):
+                page = reader.playlist_items(source, limit=50, offset=offset, additional_types=("track",))
+            else:
+                raise ValueError("Invalid playlist.")
+    except SpotifyException as exc:
+        if exc.http_status in (403, 404):
+            raise LibraryError("Spotify did not share these tracks. Try searching for a song instead.") from exc
+        if exc.http_status == 429:
+            raise LibraryError("Spotify is limiting requests. Please try again later.") from exc
+        raise
+
+    rows = page.get("items") or []
+    tracks = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("is_local"):
+            continue
+        track = row if search else row.get("item") or row.get("track")
+        if (not isinstance(track, dict) or track.get("type") != "track"
+                or track.get("is_local")
+                or not re.fullmatch("[A-Za-z0-9]{22}", track.get("id") or "")):
+            continue
+        artists = ", ".join(a["name"] for a in track.get("artists") or [] if a and a.get("name"))
+        images = (track.get("album") or {}).get("images") or []
+        tracks.append({"id":track["id"], "name":str(track.get("name") or "Untitled")[:256],
+                       "available":track.get("is_playable") is not False,
+                       "artists":artists[:256], "duration":track.get("duration_ms") or 0,
+                       "artwork":images[-1]["url"][:2048] if images else ""})
+    end = offset + len(rows)
+    more = bool(rows and page.get("next") and end <= (990 if search else 100000))
+    return {"tracks":tracks, "nextOffset":end if more else None, "total":page.get("total", end)}
+
+
 def execute_command(sp: spotipy.Spotify, action: str, command: dict[str, Any]) -> str:
+    if action == "play_track":
+        target, ids = command.get("deviceId"), command.get("trackIds")
+        if (not isinstance(target, str) or not 1 <= len(target) <= 256
+                or not isinstance(ids, list) or not 1 <= len(ids) <= 50
+                or not all(isinstance(t, str) and re.fullmatch("[A-Za-z0-9]{22}", t) for t in ids)):
+            raise ValueError("Invalid track selection.")
+        sp.start_playback(device_id=target, uris=["spotify:track:" + t for t in ids], position_ms=0)
+        return "Playback requested on Spotify."
     if action == "refresh_library":
         LIBRARY_REFRESH.set()
         return "Playlist refresh requested."
@@ -470,12 +537,16 @@ def process_command(ref, request_id, sp, *, legacy=False, session=None):
         return
 
     started = time.monotonic()
+    page = None
     try:
         if not legacy:
             claimed = ref.update({"status": "running", "message": "Executing on Spotify.",
                                   "updatedAt": stamp}, retry=None, timeout=4)
         if (claimed.update_time - data["requestedAt"]).total_seconds() > COMMAND_MAX_AGE_SECONDS:
             state, message = "expired", "Command expired before execution."
+        elif not legacy and data.get("action") in BROWSE_ACTIONS:
+            page = track_page(alarm.library_client(), data["action"], data)
+            state, message = "success", "Songs loaded."
         else:
             message = execute_command(sp, data.get("action"), data)
             state = "success"
@@ -487,6 +558,8 @@ def process_command(ref, request_id, sp, *, legacy=False, session=None):
     result = ({"completedRequestId": request_id, "processingRequestId": "",
                "commandStatus": state, "commandMessage": message, "commandUpdatedAt": stamp}
               if legacy else {"status": state, "message": message, "updatedAt": stamp})
+    if page is not None:
+        result["page"] = page
     # Retry the receipt, never the Spotify action.
     for attempt in range(3):
         try:
@@ -532,6 +605,7 @@ def run():
     session = uuid.uuid4().hex
     refresh = threading.Event()
     changes = queue.Queue()
+    browsing = queue.Queue()
     sp = None
     live_v2 = ONLINE_V2.is_file()
     sync_state = {}
@@ -552,19 +626,21 @@ def run():
                     if row.get("status") != "sent":
                         continue
                     rid = snap.id
-                changes.put((snap.reference, rid, legacy))
+                work = browsing if not legacy and row.get("action") in BROWSE_ACTIONS else changes
+                work.put((snap.reference, rid, legacy))
         except Exception:
             LOGGER.exception("Invalid command snapshot.")
 
-    def commands():
+    def commands(work=changes):
         while True:
-            ref, rid, legacy = changes.get()
+            ref, rid, legacy = work.get()
             try:
                 process_command(ref, rid, sp, legacy=legacy, session=session)
             except Exception:
                 LOGGER.exception("Command receipt failed: %s", rid)
             finally:
-                refresh.set()
+                if work is changes:
+                    refresh.set()
 
     def display():
         nonlocal sp
@@ -659,6 +735,8 @@ def run():
     for name, worker in (("commands", commands), ("display", display)):
         threading.Thread(target=worker, name=name, daemon=True).start()
     if live_v2:
+        # Spotify library reads must not delay playback controls.
+        threading.Thread(target=commands, args=(browsing,), name="tracks", daemon=True).start()
         threading.Thread(target=sync, name="schedule", daemon=True).start()
         threading.Thread(target=sync_library, name="library", daemon=True).start()
     last_cycle = 0

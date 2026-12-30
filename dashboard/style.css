@@ -131,7 +131,30 @@ svg { width:25px; height:25px; fill:currentColor }
 #connectLibrary summary { cursor:pointer; color:var(--green); font-weight:600 }
 #connectLibrary p { margin:10px 0 }
 #connectLibrary code { display:block; padding:10px; background:#09130f; border-radius:8px; overflow-wrap:anywhere }
-#filterLibrary { width:100%; background:var(--bg); border:1px solid var(--line); border-radius:14px; padding:12px 16px; margin-bottom:12px }
+#playlists input[type=search] { width:100%; background:var(--bg); border:1px solid var(--line); border-radius:14px; padding:12px 16px }
+#filterLibrary,#songSearch { margin-bottom:12px }
+#songSearch { gap:8px }
+#songs { margin:16px 0 26px; padding:16px; background:#101c19; border:1px solid #365045; border-radius:20px }
+#songs .line { margin-bottom:12px }
+#songTitle { margin:16px 0 4px }
+#songDevice,#sourceLink { font-size:14px; overflow-wrap:anywhere }
+#sourceLink { color:var(--green) }
+#songDevices { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px }
+#songDevices button { font-size:13px; border-radius:24px; padding:8px 14px; overflow-wrap:anywhere }
+#songDevices [aria-pressed=true] { color:#0b2419; background:var(--green) }
+#songList [data-unavailable]::after { border:0; content:"-" }
+#songInfo:empty,#songReceipt:empty { display:none }
+#songList { margin-top:12px; max-height:min(56dvh,620px); overflow:auto; scrollbar-color:#4c7163 transparent; scrollbar-width:thin }
+#songList button { display:grid; grid-template-columns:42px minmax(0,1fr) auto 16px; width:100%; text-align:left; align-items:center; gap:12px; background:transparent; border:0; padding:9px }
+#songList button:hover:enabled,#songList [aria-current=true] { background:#254236; color:var(--green) }
+#songList button:focus-visible { outline-offset:-2px }
+#songList button:not([data-unavailable])::after { content:""; border:6px solid transparent; border-left:9px solid var(--green) }
+#songList img { width:42px; aspect-ratio:1; object-fit:contain }
+#songList b,#songList small { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+#songList small,#songList time { color:var(--muted); font-size:13px; font-weight:400; font-variant-numeric:tabular-nums }
+#moreSongs { margin-top:12px; width:100% }
+#library .browse { padding:0; background:transparent; border:0; text-align:left; flex:1; display:block; align-content:start; color:var(--green); overflow-wrap:anywhere }
+#library .browse:hover:enabled { text-decoration:underline }
 #library { scrollbar-color:#4c7163 transparent; scrollbar-width:thin }
 #library button { padding-inline:12px; font-size:14px }
 .likedCover { display:grid; place-items:center; aspect-ratio:1; background:linear-gradient(135deg,#512bec,#b8dadc); font-size:48px; color:white; margin-bottom:8px }
@@ -174,6 +197,9 @@ article b { color:var(--green); text-transform:capitalize }
 footer { margin:30px 0; text-align:center; font-size:11px }
 footer span { padding:0 6px }
 @media(max-width:720px) {
+  #songs { padding:12px; margin-inline:-10px }
+  #songList button { gap:8px; padding:9px 4px }
+  #songSearch input[type=search] { padding:12px 10px }
   #dayPicker { inset:auto 0 0; width:100%; max-width:100%; padding:14px 18px max(18px,env(safe-area-inset-bottom)); border-radius:26px 26px 0 0 }
   #dayPicker::backdrop { background:#030e0b99 }
   #dayChoices button { min-height:48px }

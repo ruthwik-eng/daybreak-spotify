@@ -134,10 +134,60 @@ async function test(){
       await tab("playlists");
       await wait("#library","Sample playlist");
       assert.equal(await page.locator("#library img").first().getAttribute("src"),"https://i.scdn.co/image/test");
-      await click("#library article:first-child button");
+      await click("#library article:first-child button:last-child");
       assert(await page.locator("#connectLibrary").evaluate(el=>el.open));
       await setDoc(doc(db,"automation/library"),{libraryConnected:true,likedCount:123},{merge:true});
       await wait("#library","Liked Songs (123)");
+      await page.setViewportSize({width:390,height:844});
+      async function receive(action){
+        for(let i=0;i<60;i++){
+          const req=(await getDocs(collection(db,"commands"))).docs.find(d=>
+            d.data().session==="browser" && d.data().status==="sent" && d.data().action===action);
+          if(req) return req;
+          await page.waitForTimeout(60);
+        }
+        throw Error("No command: "+action+"; "+await text("#songInfo"));
+      }
+      const song=(letter,name,available=true)=>({id:letter.repeat(22),name,available,
+        artists:"Sample artist",duration:214000,artwork:"https://i.scdn.co/image/test"});
+      const answer=(req,tracks,nextOffset=null)=>setDoc(req.ref,{status:"success",message:"Loaded",
+        page:{tracks,nextOffset,total:4}},{merge:true});
+      await page.getByRole("button",{name:"Browse Sample playlist"}).click();
+      const first=await receive("browse_tracks");
+      assert.equal(first.data().source,"b".repeat(22));
+      await answer(first,[song("a","First song"),song("b","Chosen track")],2);
+      const second=await receive("browse_tracks");
+      assert.equal(second.data().offset,2);
+      await answer(second,[song("c","Unavailable song",false),song("d","Last song")]);
+      await wait("#songInfo","4 / 4");
+      assert(await page.locator("#songList button").nth(2).isDisabled());
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"song list overflow");
+      await page.locator("#songs").screenshot({path:path.join(root,".alarm-state","songs.png")});
+      await fill("#filterSongs","chosen");
+      assert.equal(await page.locator("#songList button").count(),1);
+      await click('#songDevices [data-target="phone"]');
+      await page.locator("#songList button").tap();
+      const play=await receive("play_track");
+      assert.equal(play.data().deviceId,"phone");
+      assert.deepEqual(play.data().trackIds,["b".repeat(22),"d".repeat(22)]);
+      await setDoc(play.ref,{status:"success",message:"Requested"},{merge:true});
+      await wait("#songReceipt","Requested");
+      await click("#backLibrary");
+      await page.getByRole("button",{name:"Browse Liked Songs"}).click();
+      const liked=await receive("browse_tracks");
+      assert.equal(liked.data().source,"liked");
+      await fill("#songQuery","artist");
+      await click("#findSong");
+      const search=await receive("search_tracks");
+      assert.equal(search.data().query,"artist");
+      await answer(search,[song("z","Search result")]);
+      await answer(liked,[song("a","Stale result")]);
+      await wait("#songList","Search result");
+      assert.equal(await page.locator("#songList button").count(),1);
+      assert.equal(page.context().pages().length,1);
+      await click("#backLibrary");
+      await beat();
+      console.log("In-app browsing, track search, filtering, paging and targeted playback passed.");
       await fill("#filterLibrary","sample");
       assert.equal(await page.locator("#library article:visible").count(),1);
       await fill("#filterLibrary","");
@@ -178,6 +228,9 @@ async function test(){
       assert.equal(schedule.days.monday.enabled,false);
       assert.equal(schedule.days.monday.playlist,"spotify:playlist:"+"b".repeat(22));
       assert.equal(schedule.days.tuesday.playlist,"spotify:collection:tracks");
+      await fill("#filterLibrary","Sample");
+      await fill("#songQuery","another search");
+      assert(await page.locator("#save").isDisabled(),"browsing must not edit the schedule");
       await beat();
       await tab("player");
       await page.setViewportSize({width:390,height:844});

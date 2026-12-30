@@ -185,12 +185,15 @@ async function start(){
           const finish=(result,error)=>{
             if(done)return;
             done=true;clearTimeout(timeout);stop();
-            currentCancel=null;
+            cancels.delete(cancel);
+            if(result && ["browse_tracks","search_tracks"].includes(action))
+              deleteDoc(ref).catch(()=>{});
             if(error) reject(error); else resolve(result);
           };
           const timeout=setTimeout(()=>finish(null,Error("No confirmation. Check Health before retrying.")),
             action==="play_today"?180000:50000);
-          currentCancel=()=>finish(null,Error("Signed out."));
+          const cancel=()=>finish(null,Error("Signed out."));
+          cancels.add(cancel);
           setDoc(ref,{action,...args,session:health.session,seenAt:health.lastSeenAt,
             requestedAt:serverTimestamp(),status:"sent"}).then(()=>{
               if(done)return;
@@ -205,7 +208,7 @@ async function start(){
         })
       };
       view=dashboard(api,user.uid);
-      subscriptions.push(()=>view.stop(),()=>currentCancel?.());
+      subscriptions.push(()=>view.stop(),()=>{for(const cancel of cancels) cancel()});
       view.control(snap.data()?.enabled??true);
       for(const [name,update] of [["agentHealth",view.status],["playerStatus",view.player],["schedule",view.schedule],["library",view.library]]){
         subscriptions.push(onSnapshot(setting(name),{includeMetadataChanges:true},row=>{
@@ -217,7 +220,8 @@ async function start(){
         rows=>view.history(rows.docs.map(d=>d.data())),denied));
       configureAlerts(app,db,config).catch(e=>{$("alertInfo").textContent=e.message});
     },denied);
-    let view,currentCancel;
+    const cancels=new Set();
+    let view;
     subscriptions.push(unsubscribe);
   },fail);
 }

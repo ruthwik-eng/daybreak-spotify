@@ -71,6 +71,43 @@ class CommandTests(unittest.TestCase):
         agent.execute_command(self.sp, "seek", dict(positionMs=900, trackId="a"))
         self.sp.seek_track.assert_called_once_with(900, device_id="pc")
 
+    def test_browse_reads_both_response_formats_and_flags_unavailable(self):
+        track = dict(type="track", id="a"*22, name="Example", artists=[{"name":"Artist"}])
+        self.sp.playlist_items.return_value = dict(items=[None, {"item":track},
+            {"track":dict(track, is_playable=False)}, {"item":dict(track, is_local=True)}],
+            total=94, next="more")
+        page = agent.track_page(self.sp, "browse_tracks", dict(source="p"*22, offset=50))
+        self.assertEqual(page["nextOffset"], 54)
+        self.assertEqual([t["available"] for t in page["tracks"]], [True,False])
+        self.assertEqual(page["tracks"][0]["artists"], "Artist")
+        self.sp.search.return_value = {"tracks":{"items":[track]}}
+        page = agent.track_page(self.sp, "search_tracks", dict(query="Artist", offset=0))
+        self.assertIsNone(page["nextOffset"])
+        self.assertEqual(page["tracks"][0]["name"], "Example")
+        with self.assertRaises(ValueError):
+            agent.track_page(self.sp, "browse_tracks", dict(source="invalid", offset=0))
+
+    @patch.object(agent.alarm, "library_client")
+    def test_liked_songs_read_only_receipt(self, reader):
+        reader.return_value.current_user_saved_tracks.return_value = dict(
+            items=[{"track":dict(id="a"*22,type="track")}], total=651)
+        self.row.update(action="browse_tracks", source="liked", offset=650)
+        self.dispatch()
+        reader.return_value.current_user_saved_tracks.assert_called_once_with(limit=50, offset=650)
+        self.assertEqual(self.ref.update.call_args.args[0]["page"]["total"], 651)
+        self.assertEqual(self.sp.mock_calls, [])
+
+    def test_play_selected_track_on_chosen_device_only(self):
+        ids=["a"*22, "b"*22]
+        self.row.update(action="play_track", deviceId="phone", trackIds=ids)
+        self.dispatch()
+        self.sp.start_playback.assert_called_once_with(device_id="phone",
+            uris=["spotify:track:"+t for t in ids], position_ms=0)
+        self.assertEqual(len(self.sp.mock_calls), 1)
+        for tracks in ([], ["a"*22,"invalid"], ["a"*22]*51, "a"*22):
+            with self.assertRaises(ValueError):
+                agent.execute_command(self.sp, "play_track", dict(trackIds=tracks,deviceId="phone"))
+
     def test_check_is_read_only(self):
         agent.execute_command(self.sp, "check", {})
         self.assertEqual([c[0] for c in self.sp.mock_calls], ["devices"])

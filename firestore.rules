@@ -44,9 +44,19 @@ service cloud.firestore {
         && c.seenAt is timestamp && c.seenAt <= health.lastSeenAt
         && c.seenAt > request.time - duration.value(40, 's')
         && c.keys().hasOnly(['requestedAt','status','action','session','seenAt',
-                             'volumePercent','positionMs','trackId','deviceId'])
+                             'volumePercent','positionMs','trackId','deviceId','trackIds','source','query','offset'])
         && ((c.action in ['next','previous','resume','pause','play_today','check','refresh_devices','refresh_library']
              && c.size() == 5)
+          || (c.action == 'browse_tracks' && c.size() == 7 && c.source is string
+             && (c.source == 'liked' || c.source.matches('[A-Za-z0-9]{22}'))
+             && c.offset is int && c.offset >= 0 && c.offset <= 100000)
+          || (c.action == 'search_tracks' && c.size() == 7 && c.query is string
+             && c.query.size() > 0 && c.query.size() <= 120
+             && c.offset is int && c.offset >= 0 && c.offset <= 990)
+          || (c.action == 'play_track' && c.size() == 7 && c.deviceId is string
+             && c.deviceId.size() > 0 && c.deviceId.size() <= 256
+             && c.trackIds is list && c.trackIds.size() > 0 && c.trackIds.size() <= 50
+             && c.trackIds[0] is string && c.trackIds[0].matches('[A-Za-z0-9]{22}'))
           || (c.action == 'transfer' && c.size() == 6 && c.deviceId is string
              && c.deviceId.size() > 0 && c.deviceId.size() <= 256)
           || (c.action == 'set_volume' && (c.size() == 6 || (c.size() == 7 &&
@@ -59,6 +69,8 @@ service cloud.firestore {
 
     match /commands/{id} {
       allow get: if isOwner();
+      allow delete: if isOwner() && resource.data.action in ['browse_tracks','search_tracks']
+        && resource.data.status in ['success','error','expired'];
       allow create: if isOwner() && id.matches('[a-zA-Z0-9-]{20,64}')
         && validCommand(request.resource.data);
     }

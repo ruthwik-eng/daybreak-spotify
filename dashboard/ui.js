@@ -233,6 +233,169 @@ export function dashboard(api,uid) {
     $("noMatches").hidden=hits!==0;
   }
   $("filterLibrary").oninput=filterLibrary;
+  let browser=null;
+  const listSongs=$("songList");
+  function songControls(ready){
+    const choices=player.devices || [];
+    if(browser.devices!==JSON.stringify(choices)){
+      browser.devices=JSON.stringify(choices);
+      $("songDevices").replaceChildren();
+      for(const device of choices){
+        const button=document.createElement("button");
+        button.textContent=device.name;
+        button.dataset.target=device.id;
+        button.onclick=()=>{
+          browser.target=device.id;
+          update();
+        };
+        $("songDevices").append(button);
+      }
+    }
+    if(!choices.some(d=>d.id===browser.target)) browser.target=null;
+    const target=browser.target || player.activeDeviceId;
+    for(const button of $("songDevices").children){
+      button.setAttribute("aria-pressed",String(button.dataset.target===target));
+      button.disabled=!ready;
+    }
+    const name=choices.find(d=>d.id===target)?.name||player.deviceName;
+    show("songDevice",target?"Play on "+name:choices.length?"Choose where to play":"Open Spotify on a device, then refresh Devices in Player.");
+    const key=[ready,target,player.trackId,player.isPlaying,listSongs.childElementCount].join(":");
+    if(browser.controls===key) return;
+    browser.controls=key;
+    for(const row of listSongs.children){
+      row.disabled=!ready || !target || row.hasAttribute("data-unavailable");
+      row.setAttribute("aria-current",String(!!player.isPlaying && row.dataset.track===player.trackId));
+    }
+  }
+  function closeSongs(){
+    browser=null;
+    listSongs.replaceChildren();
+    $("songDevices").replaceChildren();
+    show("songDevice","");
+    $("songs").hidden=true;
+    $("collectionGrid").hidden=false;
+    $("songQuery").value="";
+    $("filterSongs").value="";
+    show("songTitle","");
+    show("songReceipt","");
+    $("sourceLink").removeAttribute("href");
+  }
+  $("backLibrary").onclick=()=>{
+    const trigger=browser.trigger;
+    closeSongs();
+    (trigger?.isConnected?trigger:$("filterLibrary")).focus();
+  };
+  $("showPlayer").onclick=()=>{
+    playerTab.click();
+    if(!player.activeDeviceId) $("devicePicker").open=true;
+    $("player").scrollIntoView({block:"start"});
+  };
+  function showSongCount(){
+    const b=browser;
+    if(!b) return;
+    const unavailable=b.rows.filter(t=>t.available===false).length;
+    const progress=b.rows.length+(b.total!=null?" / "+b.total+" songs":" songs")+
+      (unavailable?" · "+unavailable+" unavailable":"");
+    const query=normalize($("filterSongs").value);
+    const prefix=query?b.matches+" matches · ":"";
+    show("songInfo",prefix+progress+(b.loading?" · Loading...":b.error?" · "+b.error:""),!!b.error);
+    $("moreSongs").hidden=b.loading || b.offset===null;
+    $("moreSongs").textContent=b.error?"Retry":"Load more";
+  }
+  function playFromList(index){
+    if(!browser || busy || !online()) return;
+    const deviceId=browser.target || player.activeDeviceId;
+    const tracks=browser.rows.slice(index).filter(t=>t.available!==false).slice(0,50);
+    const button=listSongs.querySelector('[data-index="'+index+'"]');
+    if(!deviceId || !button || button.disabled || !tracks.length) return;
+    send("play_track",{trackIds:tracks.map(t=>t.id),deviceId});
+  }
+  function renderSongs(reset=false){
+    const b=browser;
+    if(!b) return;
+    if(reset){
+      b.controls=null;
+      b.matches=0;
+      b.rendered=0;
+      listSongs.replaceChildren();
+      listSongs.scrollTop=0;
+    }
+    const query=normalize($("filterSongs").value);
+    const batch=document.createDocumentFragment();
+    for(;b.rendered<b.rows.length;b.rendered++){
+      const index=b.rendered, song=b.rows[index];
+      if(!normalize(song.name+" "+song.artists).includes(query)) continue;
+      b.matches++;
+      const button=document.createElement("button"), meta=document.createElement("span");
+      const title=document.createElement("b"),artist=document.createElement("small"),time=document.createElement("time");
+      title.textContent=song.name;
+      artist.textContent=song.artists;
+      meta.append(title,artist);
+      time.textContent=song.available===false?"Unavailable":seconds(song.duration);
+      if(song.available===false) button.dataset.unavailable="";
+      button.dataset.index=index;
+      button.dataset.track=song.id;
+      button.setAttribute("aria-label","Play "+song.name+" by "+song.artists);
+      button.title=song.name+" · "+song.artists;
+      button.onclick=()=>playFromList(index);
+      button.append(playlistCover(song.artwork),meta,time);
+      batch.append(button);
+    }
+    listSongs.append(batch);
+    showSongCount();
+    update();
+  }
+  $("filterSongs").oninput=()=>renderSongs(true);
+  async function loadSongs(){
+    const b=browser;
+    if(!b || b.loading || b.offset===null) return;
+    b.loading=true;
+    b.error="";
+    showSongCount();
+    try{
+      // Show the first page immediately; keep playback available while the rest loads.
+      do{
+        if(!online()) throw Error("Laptop offline. Reconnect and retry.");
+        const result=await api.send(b.action,{...b.args,offset:b.offset},health,()=>{});
+        if(!active || browser!==b) return;
+        if(result.status!=="success" || !result.page) throw Error(result.message||"Cannot load songs.");
+        const {tracks,total,nextOffset}=result.page;
+        b.rows.push(...tracks);
+        b.total=total;
+        b.offset=Number.isInteger(nextOffset) && nextOffset>b.offset ? nextOffset : null;
+        renderSongs();
+      }while(b.offset!==null && b.action==="browse_tracks" && !$("playlists").hidden);
+    }catch(e){
+      b.error=e.message;
+    }finally{
+      b.loading=false;
+      if(active && browser===b) showSongCount();
+    }
+  }
+  $("moreSongs").onclick=loadSongs;
+  function openSongs(title,args,trigger=null){
+    browser={action:args.query?"search_tracks":"browse_tracks",args,trigger,offset:0,
+      rows:[],matches:0,rendered:0,loading:false,error:""};
+    listSongs.replaceChildren();
+    listSongs.scrollTop=0;
+    $("songs").hidden=false;
+    $("collectionGrid").hidden=true;
+    $("filterSongs").value="";
+    $("filterSongs").hidden=!!args.query;
+    $("sourceLink").hidden=!args.source;
+    if(args.source) $("sourceLink").href=args.source==="liked"?likedUrl:"https://open.spotify.com/playlist/"+args.source;
+    show("songTitle",title);
+    show("songReceipt","");
+    $("backLibrary").focus({preventScroll:true});
+    $("songSearch").scrollIntoView({block:"start"});
+    update();
+    loadSongs();
+  }
+  $("songSearch").onsubmit=event=>{
+    event.preventDefault();
+    const query=$("songQuery").value.trim();
+    if(query && online()) openSongs("Results for “"+query+"”",{query});
+  };
   function renderLibrary(data){
     const list=$("library");
     list.replaceChildren();
@@ -244,11 +407,11 @@ export function dashboard(api,uid) {
       if(item!==liked && !/^[a-zA-Z0-9]{22}$/.test(item.id)) continue;
       const key=item===liked?likedUri:"spotify:playlist:"+item.id;
       library.set(key,item);
-      const card=document.createElement("article"),link=document.createElement("a");
+      const card=document.createElement("article"),link=document.createElement("button");
       card.dataset.search=normalize(item.name);
-      link.href=item===liked?likedUrl:"https://open.spotify.com/playlist/"+item.id;
-      link.target="_blank";
-      link.rel="noopener noreferrer";
+      link.className="browse";
+      link.setAttribute("aria-label","Browse "+item.name);
+      link.onclick=()=>openSongs(item.name,{source:item===liked?"liked":item.id},link);
       link.append(playlistCover(item.artwork),item.name);
       if(item===liked && data.libraryConnected) link.append(" ("+data.likedCount+")");
       const trigger=document.createElement("button");
@@ -350,6 +513,8 @@ export function dashboard(api,uid) {
       player.session===health.session && !!playerAt && Date.now()-playerAt<45000;
     const ready=connected && !busy;
     const device=!!player.activeDeviceId;
+    $("findSong").disabled=!up;
+    if(browser) songControls(ready);
     show("online",up ? "Agent online" : "Agent offline");
     $("online").classList.toggle("good",up);
     $("toggle").disabled=!stateReady || switchBusy || !navigator.onLine;
@@ -395,7 +560,7 @@ export function dashboard(api,uid) {
     update();
   }
   $("planner").oninput=event=>{
-    if($("library").contains(event.target) || event.target.id==="filterLibrary") return;
+    if(event.target.closest("#collectionGrid,#songSearch,#songs")) return;
     if(event.target.id.startsWith("uri-")) previewDay(event.target.id.slice(4));
     dirty=true;
     show("saved",conflict?"Schedule changed elsewhere. Discard edits to reload.":"Unsaved changes.",conflict);
@@ -432,10 +597,12 @@ export function dashboard(api,uid) {
   };
   async function send(action, payload={}) {
     if(!online() || busy) return;
+    const origin=browser;
     const picking=["transfer","refresh_devices"].includes(action);
     const report=(text,error=false)=>{
       receipt(text,error);
       if(picking)show("deviceReceipt",text,error);
+      if(action==="play_track" && browser && origin===browser) show("songReceipt",text,error);
     };
     busy=action;
     if(action!=="set_volume") report("Sending to laptop...");
@@ -598,6 +765,7 @@ export function dashboard(api,uid) {
       active=false;
       resetVolume();
       $("library").replaceChildren();
+      closeSongs();
       picker.close();
       choices.replaceChildren();
       show("pickerPlaylist","");
