@@ -13,6 +13,7 @@ ONLINE_V2 = STATE / "dashboard-v2"
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 TIMES = ("07:00",) * 7
 PREP_SECONDS = 120
+LIKED_SONGS = "spotify:collection:tracks"
 
 
 def default_schedule(playlists):
@@ -32,7 +33,8 @@ def validate_schedule(plan):
         if (not isinstance(row, dict) or set(row) != {"enabled", "time", "playlist"}
                 or type(row["enabled"]) is not bool
                 or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", str(row["time"]))
-                or not re.fullmatch(r"spotify:playlist:[A-Za-z0-9]{22}", str(row["playlist"]))):
+                or (row["playlist"] != LIKED_SONGS and not re.fullmatch(
+                    r"spotify:playlist:[A-Za-z0-9]{22}", str(row["playlist"])))):
             raise ValueError(f"Invalid time, enabled flag or playlist for {day}.")
     if (type(plan.get("lateMinutes")) is not int or not 0 <= plan["lateMinutes"] <= 30
             or type(plan.get("fallback")) is not bool):

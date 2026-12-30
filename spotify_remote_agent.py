@@ -7,7 +7,6 @@ import logging
 import os
 import queue
 import re
-import secrets
 import sys
 import threading
 import time
@@ -25,12 +24,11 @@ from spotipy.oauth2 import SpotifyOAuth
 
 import play_friday_devotional as alarm
 from health_monitor import power_status, notify
-from scheduler import ONLINE_V2, default_schedule, sync_windows, validate_schedule
+from scheduler import LIKED_SONGS, ONLINE_V2, default_schedule, sync_windows, validate_schedule
 from remote_sync import publish_events, push_notification
 
 PROJECT_DIR = Path(__file__).resolve().parent
-LIBRARY_CACHE = PROJECT_DIR / ".alarm-state" / "playlist-token.json"
-LIBRARY_SCOPES = "playlist-read-private playlist-read-collaborative"
+LIBRARY_PREVIEW = PROJECT_DIR / ".alarm-state" / "playlist-preview.json"
 LIBRARY_REFRESH = threading.Event()
 FIREBASE_CONFIG_PATH = PROJECT_DIR / "firebase-control.json"
 LOG_PATH = PROJECT_DIR / "spotify_remote_agent.log"
@@ -133,24 +131,7 @@ def create_spotify_client() -> spotipy.Spotify:
     return spotipy.Spotify(auth_manager=auth, requests_timeout=8, retries=0, status_retries=0)
 
 
-def library_client(*, interactive=False):
-    """Optional read-only grant. Never replace the alarm's working token."""
-    if not interactive and not LIBRARY_CACHE.is_file():
-        return None
-    config = alarm.load_config()
-    auth = SpotifyOAuth(client_id=config.client_id, client_secret=config.client_secret,
-                        redirect_uri=config.redirect_uri, scope=LIBRARY_SCOPES,
-                        state=secrets.token_urlsafe(32), cache_path=str(LIBRARY_CACHE),
-                        open_browser=interactive, requests_timeout=10)
-    if interactive:
-        LIBRARY_CACHE.parent.mkdir(exist_ok=True)
-        auth.get_access_token(as_dict=False, check_cache=False)
-    if not auth.get_cached_token():
-        raise RuntimeError("Playlist permission is missing.")
-    return spotipy.Spotify(auth_manager=auth, requests_timeout=8, retries=0, status_retries=0)
-
-
-def playlist_library(client, plan, *, full_access=False):
+def playlist_library(client, plan, *, full_access=False, preview=()):
     """List metadata only. Include scheduled playlists even if not followed."""
     items = {}
     size = 0
@@ -187,7 +168,12 @@ def playlist_library(client, plan, *, full_access=False):
         if not rows or not page.get("next"):
             break
         offset += len(rows)
+    if not full_access:
+        for row in preview:
+            add(row)
     for day in plan["days"].values():
+        if day["playlist"] == LIKED_SONGS:
+            continue
         pid = day["playlist"].split(":")[-1]
         if pid in items or truncated:
             continue
@@ -196,12 +182,43 @@ def playlist_library(client, plan, *, full_access=False):
         except SpotifyException as exc:
             if exc.http_status not in (403,404):
                 raise
-    message = f"{len(items)} playlists from Spotify."
+    liked_count = None
+    if full_access:
+        liked_count = client.current_user_saved_tracks(limit=1)["total"]
+    message = f"{len(items)} playlists" + (" from Spotify." if full_access else " in preview.")
     if truncated:
         message += " Library too large to show all playlists."
-    if not full_access:
-        message += " For private and collaborative playlists, run the playlist sign-in on the laptop."
-    return {"playlists":list(items.values()), "message":message}
+    return {"playlists":list(items.values()), "message":message,
+            "libraryConnected":full_access, "likedCount":liked_count}
+
+
+def library_error(exc):
+    if isinstance(exc, SpotifyException) and exc.http_status == 403:
+        if "not registered" in str(exc):
+            return ("Spotify blocked this account. Sign in as the Spotify app owner in your "
+                    "default browser or check User Management in the Developer Dashboard, "
+                    "then reconnect the library.")
+        return "Spotify denied read access. Reconnect the library and approve all three permissions."
+    return "Cannot sync the library. Check the laptop connection or reconnect Spotify."
+
+
+def sync_library_data(sp, plan):
+    error = ""
+    try:
+        reader = alarm.library_client()
+        if reader is not None:
+            return playlist_library(reader, plan, full_access=True)
+    except (SpotifyException, SpotifyOauthError) as exc:
+        if isinstance(exc, SpotifyException) and exc.http_status not in (401, 403):
+            raise
+        error = library_error(exc)
+    preview = []
+    if LIBRARY_PREVIEW.is_file():
+        preview = json.loads(LIBRARY_PREVIEW.read_text(encoding="utf-8"))
+    data = playlist_library(create_status_client(sp), plan, preview=preview)
+    if error:
+        data["message"] += " " + error
+    return data
 
 
 def connect_devices(sp: spotipy.Spotify) -> list[dict[str, Any]]:
@@ -593,16 +610,15 @@ def run():
                 continue
             delay = 900
             try:
-                reader = library_client()
-                client = reader or create_status_client(sp)
-                data = playlist_library(client, current_plan(), full_access=reader is not None)
+                data = sync_library_data(sp, current_plan())
                 library.set({**data, "updatedAt":firestore.SERVER_TIMESTAMP}, retry=None, timeout=6)
                 LOGGER.info("Synced %d Spotify playlists.", len(data["playlists"]))
             except Exception as exc:
                 LOGGER.warning("Playlist refresh failed: %s", type(exc).__name__)
                 delay = 300
                 try:
-                    library.set({"message":"Cannot refresh Spotify playlists. Check the laptop connection and playlist sign-in."},
+                    library.set({"message":"Showing last results. " + library_error(exc),
+                                 "libraryConnected":False},
                                 merge=True, retry=None, timeout=5)
                 except Exception:
                     LOGGER.warning("Could not publish playlist sync status.")
@@ -685,7 +701,12 @@ def run():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--connect-playlists"]:
         clear_broken_proxies()
-        library_client(interactive=True)
+        try:
+            reader = alarm.library_client(interactive=True)
+            reader.current_user_playlists(limit=1)
+            reader.current_user_saved_tracks(limit=1)
+        except (SpotifyException, SpotifyOauthError) as exc:
+            sys.exit(library_error(exc))
         print("Playlist access enabled. Click Refresh in Daybreak > Playlists.")
         sys.exit(0)
     try:

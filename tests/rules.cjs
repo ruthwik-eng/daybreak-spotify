@@ -61,6 +61,9 @@ async function main(){
     await assertSucceeds(setDoc(schedule,{...plan,updatedAt:now()}));
     await assertFails(updateDoc(schedule,{'days.monday.time':'25:00',updatedAt:now()}));
     await assertFails(updateDoc(schedule,{'days.sunday.playlist':'bad',updatedAt:now()}));
+    await assertFails(updateDoc(schedule,{'days.sunday.playlist':'spotify:collection:albums',updatedAt:now()}));
+    await assertSucceeds(updateDoc(schedule,{'days.sunday.playlist':'spotify:collection:tracks',updatedAt:now()}));
+    await assertSucceeds(setDoc(schedule,{...plan,updatedAt:now()}));
     await assertFails(setDoc(doc(other,'automation/control'),{enabled:true,updatedAt:now(),updatedBy:email}));
     await assertSucceeds(setDoc(doc(owner,'automation/control'),{enabled:false,updatedAt:now(),updatedBy:email}));
     console.log('Firestore emulator: access, timestamp, replay, schedule and control checks passed.');

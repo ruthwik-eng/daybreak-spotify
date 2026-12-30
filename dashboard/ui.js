@@ -1,9 +1,11 @@
 const $ = id => document.getElementById(id);
 const days = ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"];
 const label = day => day[0].toUpperCase() + day.slice(1);
+const likedUri="spotify:collection:tracks", likedUrl="https://open.spotify.com/collection/tracks";
 const seconds = ms => Math.floor(ms/60000) + ":" + String(Math.floor(ms/1000)%60).padStart(2,"0");
 const shortTime = date => date.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"});
 function uri(value) {
+  if([likedUri,likedUrl].includes(value.trim())) return likedUri;
   const match = value.trim().match(/^(?:spotify:playlist:|https:\/\/open\.spotify\.com\/(?:intl-[a-z]+\/)?playlist\/)([0-9a-zA-Z]{22})(?:[/?#].*)?$/);
   return match ? "spotify:playlist:" + match[1] : "";
 }
@@ -25,7 +27,7 @@ function buildRows() {
       '</label><input type="text" id="uri-'+d+'" autocomplete="off" spellcheck="false" required><a id="link-'+d+'" target="_blank" rel="noopener noreferrer">Open</a></div>');
     $("uri-"+d).oninput = () => {
       const id = uri($("uri-"+d).value).split(":")[2];
-      if (id) $("link-"+d).href = "https://open.spotify.com/playlist/" + id;
+      if (id) $("link-"+d).href = id==="tracks" ? likedUrl : "https://open.spotify.com/playlist/" + id;
       else $("link-"+d).removeAttribute("href");
     };
   }
@@ -53,6 +55,13 @@ function parseLyrics(text){
   return rows.sort((a,b)=>a.at-b.at);
 }
 function playlistCover(url){
+  if(url==="liked"){
+    const heart=document.createElement("span");
+    heart.className="likedCover";
+    heart.setAttribute("aria-hidden","true");
+    heart.textContent="\u2665";
+    return heart;
+  }
   const img=document.createElement("img");
   img.alt="";
   img.loading="lazy";
@@ -64,6 +73,8 @@ function playlistCover(url){
 
 export function dashboard(api,uid) {
   let lyrics=[], lyricIndex=-2, lyricKey="", library=new Map();
+  const picker=$("dayPicker"), choices=$("dayChoices");
+  let folder=new Map(), readVersion=0, likedAvailable=false;
   let health = {}, player = {}, enabled, plan, applied, dirty=false, busy=false, saving=false;
   let stateReady=false, switchBusy=false, touched=0;
   let queuedVolume=null, pendingVolume=null, volumePointer=null;
@@ -95,10 +106,47 @@ export function dashboard(api,uid) {
     lyrics=parseLyrics(text);
     lyricIndex=-2;
     $("lines").hidden=$("removeLyrics").hidden=!lyrics.length;
-    show("lyricsInfo",lyrics.length?"Timed lyrics from this device.":"Choose a timed .lrc file for this song. It stays on this device.");
+    show("lyricsInfo",lyrics.length?"Timed lyrics from this device.":"");
     paintLyrics(seek.valueAsNumber);
   }
-  function setTrack(id){
+  const normalize=name=>name.normalize("NFC").trim().toLowerCase().replace(/\s+/g," ");
+  async function readLyrics(file){
+    const key=lyricKey, version=++readVersion;
+    if(!key || !file) return;
+    if(file.size>262144) return show("lyricsInfo","Choose a file under 256 KB.",true);
+    let text;
+    try{text=await file.text()}catch{
+      if(active && version===readVersion) show("lyricsInfo","Could not read the file.",true);
+      return;
+    }
+    if(!active || key!==lyricKey || version!==readVersion) return;
+    if(!parseLyrics(text).length) return show("lyricsInfo","No timed lines found. Use [mm:ss.xx] timestamps.",true);
+    loadLyrics(text);
+    try{localStorage.setItem(key,text)}catch{show("lyricsInfo","Storage unavailable. Lyrics loaded for this session only.")}
+  }
+  function matchFolder(track){
+    if(!folder.size || !lyricKey || lyrics.length) return;
+    const artists=track.artistNames||"";
+    const file=folder.get(track.trackId) || folder.get(normalize(artists+" - "+track.trackName)) ||
+      folder.get(normalize(artists.split(", ")[0]+" - "+track.trackName));
+    if(file) readLyrics(file);
+    else show("lyricsInfo","No matching timed lyrics in this folder.");
+  }
+  $("lyricFolder").onchange=event=>{
+    folder.clear();
+    for(const file of event.target.files){
+      if(!/\.lrc$/i.test(file.name)) continue;
+      const stem=file.name.slice(0,-4);
+      const key=/^[a-zA-Z0-9]{22}$/.test(stem)?stem:normalize(stem);
+      folder.set(key,folder.has(key)?null:file);
+    }
+    event.target.value="";
+    show("folderInfo",Array.from(folder.values()).filter(Boolean).length+" unique timed files available this session.");
+    matchFolder(player);
+  };
+  function setTrack(track){
+    ++readVersion;
+    const id=track.trackId;
     const valid=/^[a-zA-Z0-9]{22}$/.test(id);
     lyricKey=valid?"daybreak:lrc:"+uid+":"+id:"";
     $("openTrack").hidden=$("lyricFile").disabled=!valid;
@@ -106,27 +154,21 @@ export function dashboard(api,uid) {
     let text="";
     try{if(valid) text=localStorage.getItem(lyricKey)||""}catch{}
     loadLyrics(text);
+    matchFolder(track);
   }
   $("lyrics").ontoggle=()=>paintLyrics(seek.valueAsNumber);
-  $("lyricFile").onchange=async event=>{
-    const key=lyricKey,file=event.target.files[0];
+  $("lyricFile").onchange=event=>{
+    readLyrics(event.target.files[0]);
     event.target.value="";
-    if(!key || !file) return;
-    if(file.size>262144) return show("lyricsInfo","Choose a file under 256 KB.",true);
-    let text;
-    try{text=await file.text()}catch{return show("lyricsInfo","Could not read the file.",true)}
-    if(!active || key!==lyricKey) return;
-    if(!parseLyrics(text).length) return show("lyricsInfo","No timed lines found. Use [mm:ss.xx] timestamps.",true);
-    loadLyrics(text);
-    try{localStorage.setItem(key,text)}catch{show("lyricsInfo","Storage unavailable. Lyrics loaded for this session only.")}
   };
   $("removeLyrics").onclick=()=>{
+    ++readVersion;
     try{localStorage.removeItem(lyricKey)}catch{return show("lyricsInfo","Unable to remove saved lyrics.",true)}
     loadLyrics("");
   };
   function previewDay(d){
     const input=$("uri-"+d), row=input.parentElement;
-    row.querySelector("img")?.remove();
+    row.querySelector("img,.likedCover")?.remove();
     row.querySelector("small")?.remove();
     const item=library.get(uri(input.value));
     if(!item) return;
@@ -135,36 +177,102 @@ export function dashboard(api,uid) {
     row.querySelector("label").append(name);
     row.prepend(playlistCover(item.artwork));
   }
-  function renderLibrary(data){
-    const list=$("library");
-    list.replaceChildren();
-    library=new Map();
-    for(const item of data.playlists||[]){
-      if(!/^[a-zA-Z0-9]{22}$/.test(item.id)) continue;
-      const key="spotify:playlist:"+item.id;
-      library.set(key,item);
-      const card=document.createElement("article"),link=document.createElement("a");
-      link.href="https://open.spotify.com/playlist/"+item.id;
-      link.target="_blank";
-      link.rel="noopener noreferrer";
-      link.append(playlistCover(item.artwork),item.name);
-      const select=document.createElement("select");
-      select.setAttribute("aria-label","Assign "+item.name+" to a day");
-      select.add(new Option("Use on...",""));
-      for(const d of days) select.add(new Option(label(d),d));
-      select.onchange=()=>{
-        const d=select.value;
-        if(!d || !plan || saving) return;
-        select.value="";
+  $("closePicker").onclick=()=>picker.close();
+  picker.onclick=event=>{
+    const r=picker.getBoundingClientRect();
+    if(event.target===picker && (event.clientX<r.left || event.clientX>r.right ||
+        event.clientY<r.top || event.clientY>r.bottom)) picker.close();
+  };
+  choices.onkeydown=event=>{
+    const i=days.indexOf(event.target.dataset.day);
+    const jump={ArrowDown:(i+1)%7,ArrowUp:(i+6)%7,Home:0,End:6}[event.key];
+    if(Number.isInteger(jump)){
+      event.preventDefault();
+      choices.children[jump].focus();
+    }
+  };
+  function pickDay(trigger,key,item){
+    if(!plan || saving) return;
+    show("pickerPlaylist",item.name);
+    choices.replaceChildren();
+    for(const d of days){
+      const button=document.createElement("button"), time=document.createElement("span");
+      const selected=uri($("uri-"+d).value)===key;
+      button.dataset.day=d;
+      button.textContent=label(d);
+      if(selected) button.setAttribute("aria-current","true");
+      const clock=$("time-"+d).value;
+      time.textContent=$("on-"+d).checked && clock ? shortTime(new Date("2000-01-01T"+clock)) : "Off";
+      button.append(time);
+      button.onclick=()=>{
+        picker.close();
+        if(!active || !plan || saving || !library.has(key)) return;
         const input=$("uri-"+d);
         input.value=key;
         input.dispatchEvent(new Event("input",{bubbles:true}));
         show("libraryInfo",label(d)+": "+item.name+". Save week to apply.");
       };
-      card.append(link,select);
+      choices.append(button);
+    }
+    trigger.setAttribute("aria-expanded","true");
+    picker.onclose=()=>trigger.setAttribute("aria-expanded","false");
+    picker.showModal();
+    const rect=trigger.getBoundingClientRect(), h=picker.offsetHeight;
+    const top=rect.bottom+h+20<=innerHeight ? rect.bottom+8 : rect.top-h-8;
+    picker.style.setProperty("--y",Math.max(12,Math.min(top,innerHeight-h-12))+"px");
+    picker.style.setProperty("--x",Math.max(12,Math.min(rect.left,innerWidth-picker.offsetWidth-12))+"px");
+    (choices.querySelector("[aria-current]")||choices.firstChild).focus({preventScroll:true});
+  }
+  function filterLibrary(){
+    const query=normalize($("filterLibrary").value);
+    let hits=0;
+    for(const card of $("library").children){
+      card.hidden=!card.dataset.search.includes(query);
+      if(!card.hidden) hits++;
+    }
+    $("noMatches").hidden=hits!==0;
+  }
+  $("filterLibrary").oninput=filterLibrary;
+  function renderLibrary(data){
+    const list=$("library");
+    list.replaceChildren();
+    library=new Map();
+    const liked={name:"Liked Songs",artwork:"liked"};
+    likedAvailable=data.libraryConnected===true && data.likedCount>0;
+    $("connectLibrary").hidden=data.libraryConnected===true;
+    for(const item of [liked,...(data.playlists||[])]){
+      if(item!==liked && !/^[a-zA-Z0-9]{22}$/.test(item.id)) continue;
+      const key=item===liked?likedUri:"spotify:playlist:"+item.id;
+      library.set(key,item);
+      const card=document.createElement("article"),link=document.createElement("a");
+      card.dataset.search=normalize(item.name);
+      link.href=item===liked?likedUrl:"https://open.spotify.com/playlist/"+item.id;
+      link.target="_blank";
+      link.rel="noopener noreferrer";
+      link.append(playlistCover(item.artwork),item.name);
+      if(item===liked && data.libraryConnected) link.append(" ("+data.likedCount+")");
+      const trigger=document.createElement("button");
+      if(item===liked && !likedAvailable){
+        trigger.textContent=data.libraryConnected?"No songs":"Connect library";
+        trigger.disabled=!!data.libraryConnected;
+        trigger.onclick=()=>{
+          $("connectLibrary").open=true;
+          $("connectLibrary").querySelector("summary").focus();
+        };
+      }else{
+        trigger.className="assignDay";
+        trigger.textContent="Use on...";
+        trigger.setAttribute("aria-label","Assign "+item.name+" to a day");
+        trigger.setAttribute("aria-haspopup","dialog");
+        trigger.setAttribute("aria-controls","dayPicker");
+        trigger.setAttribute("aria-expanded","false");
+        trigger.onclick=()=>pickDay(trigger,key,item);
+      }
+      card.append(link,trigger);
       list.append(card);
     }
     show("libraryInfo",data.message||"Waiting for the laptop to sync your playlists.");
+    filterLibrary();
     for(const d of days) previewDay(d);
     update();
   }
@@ -287,7 +395,7 @@ export function dashboard(api,uid) {
     update();
   }
   $("planner").oninput=event=>{
-    if($("library").contains(event.target)) return;
+    if($("library").contains(event.target) || event.target.id==="filterLibrary") return;
     if(event.target.id.startsWith("uri-")) previewDay(event.target.id.slice(4));
     dirty=true;
     show("saved",conflict?"Schedule changed elsewhere. Discard edits to reload.":"Unsaved changes.",conflict);
@@ -298,6 +406,8 @@ export function dashboard(api,uid) {
     const next={days:{},lateMinutes:Number($("late").value),fallback:$("fallback").checked};
     for(const d of days) {
       const playlist=uri($("uri-"+d).value), time=$("time-"+d).value;
+      if(playlist===likedUri && !likedAvailable && plan.days[d].playlist!==likedUri)
+        return show("saved","Connect a library with liked songs first.",true);
       if(!playlist || !time) return show("saved","Check "+label(d)+" in "+(!time?"Alarms.":"Playlists."),true);
       next.days[d]={enabled:$("on-"+d).checked,time,playlist};
     }
@@ -488,6 +598,12 @@ export function dashboard(api,uid) {
       active=false;
       resetVolume();
       $("library").replaceChildren();
+      picker.close();
+      choices.replaceChildren();
+      show("pickerPlaylist","");
+      $("filterLibrary").value="";
+      folder.clear();
+      show("folderInfo","");
       loadLyrics("");
       playerTab.removeEventListener("click",drawProgress);
       clearInterval(timer);
@@ -516,7 +632,7 @@ export function dashboard(api,uid) {
       update();
     },
     player(data){
-      if(player.trackId!==data.trackId) setTrack(data.trackId);
+      if(player.trackId!==data.trackId) setTrack(data);
       const changed=data.activeDeviceId!==player.activeDeviceId;
       const newPlayback=changed || data.trackId!==player.trackId || data.session!==player.session;
       if(newPlayback) cancelDrag();

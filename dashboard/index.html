@@ -95,12 +95,20 @@
           <details id="lyrics">
             <summary>Lyrics</summary>
             <div id="lines" hidden><p id="previousLine"></p><strong id="currentLine"></strong><p id="nextLine"></p></div>
-            <p class="note" id="lyricsInfo">Choose a timed .lrc file for this song. It stays on this device.</p>
-            <input id="lyricFile" type="file" accept=".lrc,text/plain" aria-label="Load timed lyrics" disabled>
             <div class="line">
-              <button id="removeLyrics" hidden>Remove</button>
-              <a id="openTrack" target="_blank" rel="noopener noreferrer" hidden>Open in Spotify</a>
+              <a id="openTrack" target="_blank" rel="noopener noreferrer" hidden>Open current song in Spotify</a>
             </div>
+            <p class="note">For live lyrics, select Lyrics in Spotify while the song plays, where available.</p>
+            <p class="note" id="lyricsInfo" role="status"></p>
+            <button id="removeLyrics" hidden>Remove</button>
+            <details id="localLyrics">
+              <summary>My timed lyrics</summary>
+              <p class="note">Choose a folder of your own .lrc files once per session. Name them Artist - Title.lrc or SpotifyTrackID.lrc. Matching files stay in this browser.</p>
+              <input id="lyricFolder" type="file" webkitdirectory multiple aria-label="Choose timed lyrics folder">
+              <p id="folderInfo" role="status"></p>
+              <label for="lyricFile">Or select one file for this song</label>
+              <input id="lyricFile" type="file" accept=".lrc,text/plain" disabled>
+            </details>
           </details>
           <button class="full" data-action="play_today" disabled>Play today's playlist on laptop</button>
           <p class="note">Starts at 100% Spotify volume. Other controls use the active device.</p>
@@ -119,6 +127,13 @@
         <section id="playlists" hidden>
           <div class="line"><h2>Spotify library</h2><button id="refreshLibrary" data-action="refresh_library" disabled>Refresh</button></div>
           <p class="note" id="libraryInfo" role="status">Waiting for the laptop to sync your playlists.</p>
+          <details id="connectLibrary" hidden>
+            <summary>Connect your full Spotify library</summary>
+            <p>Run this once in PowerShell from the project folder on your laptop. Approve read access with the same Spotify account, then tap Refresh.</p>
+            <code>.\.venv\Scripts\python.exe .\spotify_remote_agent.py --connect-playlists</code>
+          </details>
+          <input id="filterLibrary" type="search" placeholder="Find a playlist" aria-label="Find a playlist">
+          <p id="noMatches" hidden>No matching playlists.</p>
           <div id="library"></div>
           <h2>Daily playlists</h2>
           <p>Pick a day on a playlist above or paste a Spotify link below. Save week to apply.</p>
@@ -142,6 +157,11 @@
       <footer>Daybreak <span>/</span> Devotional Spotify Alarm</footer>
     </div>
   </main>
+  <dialog id="dayPicker" aria-labelledby="pickerTitle" aria-describedby="pickerPlaylist">
+    <div class="line"><h2 id="pickerTitle">Use on</h2><button id="closePicker" aria-label="Close day picker">&times;</button></div>
+    <p id="pickerPlaylist"></p>
+    <div id="dayChoices"></div>
+  </dialog>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

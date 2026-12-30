@@ -134,7 +134,36 @@ async function test(){
       await tab("playlists");
       await wait("#library","Sample playlist");
       assert.equal(await page.locator("#library img").first().getAttribute("src"),"https://i.scdn.co/image/test");
-      await page.locator("#library select").first().selectOption("monday");
+      await click("#library article:first-child button");
+      assert(await page.locator("#connectLibrary").evaluate(el=>el.open));
+      await setDoc(doc(db,"automation/library"),{libraryConnected:true,likedCount:123},{merge:true});
+      await wait("#library","Liked Songs (123)");
+      await fill("#filterLibrary","sample");
+      assert.equal(await page.locator("#library article:visible").count(),1);
+      await fill("#filterLibrary","");
+      assert.equal(await page.locator("#library select").count(),0);
+      const assign=page.getByRole("button",{name:"Assign Sample playlist to a day"});
+      for(const width of [390,1280]){
+        await page.setViewportSize({width,height:740});
+        await assign.click();
+        assert.equal(await page.locator("#dayChoices button").count(),7);
+        assert(await page.locator("#dayPicker").evaluate(el=>{
+          const r=el.getBoundingClientRect();
+          return r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight;
+        }));
+        await page.locator("#dayPicker").screenshot({path:path.join(root,".alarm-state","picker-"+width+".png")});
+        await page.keyboard.press("End");
+        assert.equal(await page.evaluate(()=>document.activeElement.dataset.day),"sunday");
+        await page.keyboard.press("Escape");
+        assert(await page.locator("#dayPicker").isHidden());
+        assert.notEqual(await page.inputValue("#uri-monday"),"spotify:playlist:"+"b".repeat(22));
+      }
+      await page.getByRole("button",{name:"Assign Liked Songs to a day"}).click();
+      await click("#dayChoices [data-day=tuesday]");
+      assert.equal(await page.inputValue("#uri-tuesday"),"spotify:collection:tracks");
+      assert.equal(await page.locator("#link-tuesday").getAttribute("href"),"https://open.spotify.com/collection/tracks");
+      await assign.click();
+      await page.locator("#dayChoices [data-day=monday]").tap();
       await wait("#uris small","Sample playlist");
       assert.equal(await page.inputValue("#uri-monday"),"spotify:playlist:"+"b".repeat(22));
       await page.locator("#uri-monday").fill("invalid");
@@ -148,10 +177,22 @@ async function test(){
       assert.equal(schedule.days.friday.time,"06:12");
       assert.equal(schedule.days.monday.enabled,false);
       assert.equal(schedule.days.monday.playlist,"spotify:playlist:"+"b".repeat(22));
+      assert.equal(schedule.days.tuesday.playlist,"spotify:collection:tracks");
       await beat();
       await tab("player");
       await page.setViewportSize({width:390,height:844});
-      await click("#lyrics summary");
+      await click("#lyrics > summary");
+      await click("#localLyrics summary");
+      await page.evaluate(()=>{
+        const batch=new DataTransfer();
+        batch.items.add(new File(["[00:00.00]Folder test"],"Test artist - Morning devotional.lrc"));
+        batch.items.add(new File(["[00:00.00]Ignore non-LRC"],"Test artist - New track.txt"));
+        const input=document.getElementById("lyricFolder");
+        input.files=batch.files;
+        input.dispatchEvent(new Event("change"));
+      });
+      await wait("#currentLine","Folder test");
+      await wait("#folderInfo","1 unique");
       await page.locator("#lyricFile").setInputFiles({name:"timing.lrc",mimeType:"text/plain",
         buffer:Buffer.from("[00:00.00]Test A\n[01:00.50]Test B\n[02:00.00]Test C")});
       await wait("#currentLine","Test A");
@@ -207,7 +248,7 @@ async function test(){
       await wait("#track","Morning devotional");
       await wait("#currentLine","Test A");
       await click("#removeLyrics");
-      await click("#lyrics summary");
+      await click("#lyrics > summary");
       const area=page.locator("#volumeArea");
       await area.evaluate(el=>el.scrollIntoView({block:"center"}));
       const v=await area.boundingBox();

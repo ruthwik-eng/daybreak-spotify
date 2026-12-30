@@ -44,6 +44,22 @@ class AlarmTests(unittest.TestCase):
         self.plan["days"]["friday"]["enabled"] = False
         self.assertIsNone(scheduler.due_alarm(self.plan, datetime(2026, 12, 10, 23, 59)))
 
+    @patch.object(player, "library_client")
+    def test_liked_songs_use_separate_grant_and_page(self, library):
+        self.plan["days"]["friday"]["playlist"] = scheduler.LIKED_SONGS
+        scheduler.validate_schedule(self.plan)
+        library.return_value = None
+        with self.assertRaisesRegex(player.PlaybackError, "Connect"):
+            player._fetch_track_uris(self.sp, scheduler.LIKED_SONGS)
+        reader = library.return_value = Mock()
+        reader.current_user_saved_tracks.side_effect = [
+            {"items":[None, {"track":{"type":"track","uri":"spotify:track:1"}}],"next":"more"},
+            {"items":[{"track":{"type":"track","uri":"spotify:track:2"}}]}]
+        self.assertEqual(player._fetch_track_uris(self.sp, scheduler.LIKED_SONGS),
+                         ["spotify:track:1","spotify:track:2"])
+        reader.current_user_saved_tracks.assert_called_with(limit=50, offset=2)
+        self.sp.playlist_items.assert_not_called()
+
     def test_invalid_plan(self):
         for key, value in (("time","25:00"), ("enabled",1), ("playlist","spotify:track:x")):
             with self.subTest(key=key), patch.dict(self.plan["days"]["sunday"], {key:value}):

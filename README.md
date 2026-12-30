@@ -336,19 +336,29 @@ without starting audio. Use Install app or your browser's Add to Home Screen.
 - **Volume**: drag or use the arrow keys. The first change goes to Spotify
   immediately. While waiting for confirmation, only the newest adjustment is
   kept. The control targets the active device and does not change alarm volume.
-- **Player > Lyrics**: select a timed LRC file you have permission to use
-  (UTF-8, up to 256 KB, timestamps like `[01:23.45]`). The panel follows
-  the current track, pauses and seeks. It saves the file by track and account
-  in this browser only. Use Remove to clear it. No lyrics are fetched from
-  Spotify. Playback position is estimated between agent updates.
+- **Player > Lyrics**: open the current song in Spotify and select Lyrics
+  there for live lyrics when available. Daybreak does not fetch lyrics from
+  Spotify or other services. For your own timed lyrics, choose a folder once
+  per browser session in **My timed lyrics**. Files named `Artist - Title.lrc`
+  or `SpotifyTrackID.lrc` match automatically when the track changes. Use
+  unique filenames, UTF-8 and timestamps like `[01:23.45]` (256 KB per file).
+  Matched or individually chosen files are saved by account and track in
+  this browser only. Remove clears a saved match. Playback position is
+  estimated between agent updates.
 - **Playlists**: the agent refreshes Spotify playlist names and cover URLs
   every 15 minutes and on Refresh. Click a cover to open it in Spotify.
   Choose **Use on...** and **Save week** to assign a playlist. Nothing edits
   Spotify. The private Firestore library document only contains metadata.
-  For private and collaborative lists, run this once in the project folder,
-  approve the two read permissions with the same Spotify account, then tap
-  **Refresh**. This optional grant uses a separate ignored cache under
-  `.alarm-state`. It does not replace playback authorization.
+  For the complete library, including private, followed and collaborative
+  playlists and Liked Songs, run the command below in the project folder.
+  Approve the three read permissions with the same Spotify account, then
+  tap **Refresh**. Repeat once if you previously approved playlists only.
+  This separate grant under `.alarm-state` never replaces playback sign-in.
+  A live sync replaces any preview. The Liked Songs heart opens Spotify;
+  once connected, you can assign it like a playlist. At alarm time Daybreak
+  reads up to 100 playable saved songs in Spotify's returned order. Keep the
+  library grant active when using Liked Songs. A playlist appearing in the
+  library does not guarantee Spotify will allow reading its tracks.
 
   ```powershell
   .\.venv\Scripts\python.exe .\spotify_remote_agent.py --connect-playlists

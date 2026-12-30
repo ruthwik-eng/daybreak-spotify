@@ -80,6 +80,35 @@ class CommandTests(unittest.TestCase):
         self.dispatch()
         self.sp.volume.assert_called_once_with(0, device_id="phone")
 
+    @patch.object(agent, "LIBRARY_PREVIEW")
+    @patch.object(agent, "create_status_client")
+    @patch.object(agent.alarm, "library_client")
+    def test_unregistered_account_keeps_preview(self, grant, status, preview):
+        grant.return_value.current_user_playlists.side_effect = agent.SpotifyException(
+            403, -1, "The user is not registered for this application.")
+        status.return_value.current_user_playlists.side_effect = agent.SpotifyException(
+            403, -1, "Insufficient scope")
+        preview.read_text.return_value = '[{"id":"aaaaaaaaaaaaaaaaaaaaaa","name":"Example"}]'
+        result = agent.sync_library_data(self.sp, {"days":{}})
+        self.assertFalse(result["libraryConnected"])
+        self.assertIn("User Management", result["message"])
+        self.assertEqual(len(result["playlists"]), 1)
+
+    def test_library_preview_replaced_after_permission(self):
+        preview = [{"id":"a"*22, "name":"Preview"}]
+        plan = {"days":{"monday":{"playlist":agent.LIKED_SONGS}}}
+        self.sp.current_user_playlists.return_value = {"items":[{"id":"b"*22}]}
+        partial = agent.playlist_library(self.sp, plan, preview=preview)
+        self.assertFalse(partial["libraryConnected"])
+        self.assertEqual(len(partial["playlists"]), 2)
+        self.sp.current_user_saved_tracks.assert_not_called()
+        self.sp.current_user_saved_tracks.return_value = {"total":153}
+        live = agent.playlist_library(self.sp, plan, full_access=True, preview=preview)
+        self.assertTrue(live["libraryConnected"])
+        self.assertEqual(live["likedCount"], 153)
+        self.assertEqual([p["id"] for p in live["playlists"]], ["b"*22])
+        self.sp.playlist.assert_not_called()
+
     def test_library_pages_missing_covers_and_scheduled(self):
         a,b,c=("a"*22,"b"*22,"c"*22)
         cover={"url":"https://i.scdn.co/image/test"}

@@ -114,8 +114,11 @@ svg { width:25px; height:25px; fill:currentColor }
 .volume output { min-width:39px; text-align:right }
 #lyrics { margin-bottom:18px; text-align:left; padding:12px 16px; border:1px solid var(--line); border-radius:14px }
 #lyrics summary { cursor:pointer; color:var(--green); font-weight:600 }
-#lyricFile { width:100%; font-size:14px; margin-bottom:12px }
-#lyricFile::file-selector-button { border:0; border-radius:8px; background:#30483e; padding:10px; color:inherit }
+#localLyrics { font-size:14px; margin-top:12px }
+#localLyrics input { width:100%; font-size:14px; margin:8px 0 }
+#localLyrics input::file-selector-button { border:0; border-radius:8px; background:#30483e; padding:10px; color:inherit }
+#folderInfo { margin-bottom:12px }
+#openTrack { margin-top:12px }
 #lines { text-align:center; overflow-wrap:anywhere; margin:20px 0 }
 #lines p { min-height:1.5em; font-size:14px }
 #currentLine { display:block; font-size:20px; color:var(--green); margin:8px 0 }
@@ -124,7 +127,32 @@ svg { width:25px; height:25px; fill:currentColor }
 #library article { padding:0 0 12px; min-width:0; display:flex; flex-direction:column; gap:8px }
 #library a { text-decoration:none; overflow-wrap:anywhere; flex:1 }
 #library img { display:block; width:100%; aspect-ratio:1; object-fit:contain; margin-bottom:8px }
-#library select { width:100%; padding-inline:5px; font-size:14px }
+#connectLibrary { padding:12px 16px; background:#11201c; border-radius:16px; font-size:14px; margin-bottom:15px }
+#connectLibrary summary { cursor:pointer; color:var(--green); font-weight:600 }
+#connectLibrary p { margin:10px 0 }
+#connectLibrary code { display:block; padding:10px; background:#09130f; border-radius:8px; overflow-wrap:anywhere }
+#filterLibrary { width:100%; background:var(--bg); border:1px solid var(--line); border-radius:14px; padding:12px 16px; margin-bottom:12px }
+#library { scrollbar-color:#4c7163 transparent; scrollbar-width:thin }
+#library button { padding-inline:12px; font-size:14px }
+.likedCover { display:grid; place-items:center; aspect-ratio:1; background:linear-gradient(135deg,#512bec,#b8dadc); font-size:48px; color:white; margin-bottom:8px }
+#uris .likedCover { font-size:20px; width:40px; margin:0 }
+.assignDay { display:flex; align-items:center; justify-content:space-between; border-color:#92edb73d; color:var(--green); background:#203b30 }
+.assignDay::after { content:""; width:7px; height:7px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); margin:0 4px 4px }
+.assignDay[aria-expanded=true]::after { transform:rotate(225deg); margin-bottom:0 }
+#dayPicker { position:fixed; inset:var(--y,12px) auto auto var(--x,12px); margin:0; width:min(304px,calc(100vw - 24px)); padding:12px; max-height:calc(100dvh - 24px); overflow:auto; overscroll-behavior:contain; border-radius:22px; border:1px solid #47715d; box-shadow:0 18px 56px #0009; color:#f3f8f3; background:linear-gradient(150deg,#203b31,#14241f 65%) }
+#dayPicker::backdrop { background:#040e0b69 }
+#dayPicker .line { padding-left:12px }
+#pickerTitle { font-size:18px }
+#closePicker { border:0; background:transparent; font-size:24px; line-height:1; width:44px; padding:0; border-radius:50%; color:var(--muted) }
+#pickerPlaylist { margin:0 12px 10px; color:var(--green); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#dayChoices { border-top:1px solid #ffffff19; padding-top:8px }
+#dayChoices button { display:flex; align-items:center; width:100%; padding:10px 12px; background:none; border:0; text-align:left }
+#dayChoices span { margin-left:auto; font-size:13px; font-weight:400; font-variant-numeric:tabular-nums; color:var(--muted) }
+#dayChoices button::after { content:""; width:16px; margin-left:10px; color:var(--green) }
+#dayChoices [aria-current=true]::after { content:"\2713" }
+#dayChoices [aria-current=true], #dayChoices button:is(:hover,:focus-visible), #closePicker:hover { background:#305446; color:var(--green) }
+#dayPicker button:focus-visible, #playlists :focus-visible { outline:2px solid var(--green); outline-offset:0 }
+body:has(#dayPicker[open]) { overflow:hidden }
 #uris .row img { height:40px; width:40px; object-fit:contain }
 #uris .row label { overflow-wrap:anywhere }
 #uris .row small { display:block; color:var(--green) }
@@ -146,6 +174,9 @@ article b { color:var(--green); text-transform:capitalize }
 footer { margin:30px 0; text-align:center; font-size:11px }
 footer span { padding:0 6px }
 @media(max-width:720px) {
+  #dayPicker { inset:auto 0 0; width:100%; max-width:100%; padding:14px 18px max(18px,env(safe-area-inset-bottom)); border-radius:26px 26px 0 0 }
+  #dayPicker::backdrop { background:#030e0b99 }
+  #dayChoices button { min-height:48px }
   body { padding-inline:14px }
   header { padding:16px 0 }
   .brand { font-size:20px; gap:7px }

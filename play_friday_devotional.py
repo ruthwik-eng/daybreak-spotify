@@ -6,6 +6,7 @@ import contextlib
 import ctypes
 import json
 import logging
+import secrets
 import os
 import subprocess
 import sys
@@ -20,7 +21,7 @@ from dotenv import load_dotenv
 from spotipy.exceptions import SpotifyException, SpotifyOauthError, SpotifyStateError
 from spotipy.oauth2 import SpotifyOAuth
 from firebase_control import FirebaseControlError, read_settings
-from scheduler import default_schedule, validate_schedule
+from scheduler import LIKED_SONGS, default_schedule, validate_schedule
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -28,6 +29,8 @@ from scheduler import default_schedule, validate_schedule
 PROJECT_DIR = Path(__file__).resolve().parent
 ENV_PATH = PROJECT_DIR / ".env"
 TOKEN_CACHE_PATH = PROJECT_DIR / ".spotify_cache"
+LIBRARY_CACHE = PROJECT_DIR / ".alarm-state" / "playlist-token.json"
+LIBRARY_SCOPES = "playlist-read-private playlist-read-collaborative user-library-read"
 LOG_PATH = PROJECT_DIR / "spotify_alarm.log"
 RUN_LOG_PATH = PROJECT_DIR / "run.log"
 
@@ -440,6 +443,26 @@ def _configure_player(sp: spotipy.Spotify, device_id: str, *, delay=1) -> None:
 # Playlist Tracks
 # ---------------------------------------------------------------------------
 
+def library_client(*, interactive=False):
+    """Separate read-only grant. Never prompt during an alarm or background sync."""
+    if not interactive and not LIBRARY_CACHE.is_file():
+        return None
+    config = load_config()
+    auth = SpotifyOAuth(client_id=config.client_id, client_secret=config.client_secret,
+                        redirect_uri=config.redirect_uri, scope=LIBRARY_SCOPES,
+                        state=secrets.token_urlsafe(32), cache_path=str(LIBRARY_CACHE),
+                        open_browser=interactive, show_dialog=interactive, requests_timeout=10)
+    if interactive:
+        LIBRARY_CACHE.parent.mkdir(exist_ok=True)
+        auth.get_access_token(as_dict=False, check_cache=False)
+    token = auth.validate_token(auth.cache_handler.get_cached_token())
+    if not token:
+        if interactive:
+            raise RuntimeError("Library access not approved.")
+        return None
+    return spotipy.Spotify(auth=token["access_token"], requests_timeout=8, retries=0, status_retries=0)
+
+
 def _extract_playlist_id(uri: str) -> str:
     """Extract the playlist ID from a spotify:playlist:ID URI."""
     if uri.endswith(":REPLACEWITHPLAYLISTID0"):
@@ -452,17 +475,29 @@ def _extract_playlist_id(uri: str) -> str:
 
 def _fetch_track_uris(sp: spotipy.Spotify, playlist_uri: str) -> list[str]:
     """Fetch playable track URIs from a playlist (up to MAX_PLAYBACK_TRACKS)."""
-    playlist_id = _extract_playlist_id(playlist_uri)
+    liked = playlist_uri == LIKED_SONGS
+    playlist_id = None if liked else _extract_playlist_id(playlist_uri)
+    reader = library_client() if liked else sp
+    if reader is None:
+        raise PlaybackError("Connect your Spotify library before using Liked Songs.")
     uris: list[str] = []
     offset = 0
 
     while len(uris) < MAX_PLAYBACK_TRACKS:
         try:
-            page = sp.playlist_items(
-                playlist_id, limit=100, offset=offset,
-                market="from_token", additional_types=("track",),
-            )
+            if liked:
+                page = reader.current_user_saved_tracks(limit=50, offset=offset)
+            else:
+                page = reader.playlist_items(
+                    playlist_id, limit=100, offset=offset,
+                    market="from_token", additional_types=("track",),
+                )
         except SpotifyException as exc:
+            if not liked and reader is sp and exc.http_status in (403, 404):
+                # Some private playlists require the optional read-only grant.
+                reader = library_client()
+                if reader is not None and reader is not sp:
+                    continue
             raise PlaybackError(
                 _friendly_error("fetching playlist tracks", exc)
             ) from exc
