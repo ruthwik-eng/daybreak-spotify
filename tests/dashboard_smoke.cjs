@@ -262,7 +262,7 @@ async function test(){
       await wait("#currentLine","Folder test");
       await wait("#folderInfo","1 unique");
       await page.locator("#lyricFile").setInputFiles({name:"timing.lrc",mimeType:"text/plain",
-        buffer:Buffer.from("[00:00.00]Test A\n[01:00.50]Test B\n[02:00.00]Test C")});
+        buffer:Buffer.from("[00:00.00]Test A\n[01:00.50]<01:00.50>Test B <01:02.00>highlighting <01:03.00>across two lines<01:05.00>\n[02:00.00]Test C")});
       await wait("#currentLine","Test A");
       await page.waitForTimeout(600);
       assert(await page.locator("#currentLine").evaluate(el=>{
@@ -276,7 +276,23 @@ async function test(){
       await setDoc(status,{isPlaying:false,progressMs:62500,updatedAt:serverTimestamp()},{merge:true});
       await wait("#currentLine","Test B");
       await page.waitForTimeout(650);
+      const activeWord=page.locator("#currentLine .singing");
+      const fillPercent=()=>activeWord.evaluate(el=>parseFloat(el.style.getPropertyValue("--fill")));
+      assert.equal(await activeWord.textContent(),"highlighting");
+      assert.equal(await fillPercent(),50);
+      assert.equal(await page.locator("#currentLine .sung").count(),2);
+      assert.equal(await page.locator("#currentLine .waiting").count(),3);
+      assert(!((await text("#currentLine")).includes("<01:")));
+      assert(await activeWord.evaluate(el=>getComputedStyle(el).backgroundImage.includes("linear-gradient")));
       await page.locator("#lyrics").screenshot({path:path.join(root,".alarm-state","lyrics-mobile.png")});
+      assert.equal(await fillPercent(),50,"paused fill must not drift");
+      await setDoc(status,{progressMs:62250,updatedAt:serverTimestamp()},{merge:true});
+      await page.waitForFunction(()=>document.querySelector("#currentLine .singing")?.style.getPropertyValue("--fill")==="25.00%");
+      await setDoc(status,{progressMs:300,updatedAt:serverTimestamp()},{merge:true});
+      await wait("#currentLine","Test A");
+      assert.equal(await activeWord.textContent(),"Test","line-only timestamps interpolate word fill");
+      assert.equal(await page.locator("#currentLine .waiting").textContent(),"A");
+      console.log("Word highlighting, pause, rewind and line-only timing passed.");
       await setDoc(status,{isPlaying:true,progressMs:5000,updatedAt:serverTimestamp()},{merge:true});
       await wait("#currentLine","Test A");
       await beat();

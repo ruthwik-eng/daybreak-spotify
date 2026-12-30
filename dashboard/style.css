@@ -133,7 +133,20 @@ svg { width:25px; height:25px; fill:currentColor }
   font-size:clamp(21px,2.3vw,29px); font-weight:700; letter-spacing:-.025em; line-height:1.35; overflow-wrap:anywhere;
   transform-origin:left center; transform:scale(.92); opacity:.42; color:#e0f3eb; filter:blur(.65px);
   transition:opacity .38s,transform .48s cubic-bezier(.22,.78,.2,1),filter .34s,color .32s }
-#lyricRail #currentLine { opacity:1; transform:scale(1); filter:none; color:#fff; text-shadow:0 0 24px #abffcf4a }
+#lyricRail #currentLine { opacity:1; transform:scale(1); filter:none; color:#ffffff68 }
+#currentLine .sung { color:#fff }
+#currentLine .singing {
+  --sweep:to right;
+  background:linear-gradient(var(--sweep),#fff calc(var(--fill) - .18em),#ffffff68 calc(var(--fill) + .18em));
+  -webkit-background-clip:text;
+  background-clip:text;
+  color:transparent;
+  text-shadow:0 0 .55em #d4ffea45;
+}
+#currentLine:dir(rtl) .singing { --sweep:to left }
+@media(prefers-reduced-motion:reduce), (forced-colors:active) {
+  #currentLine .singing { background:none; color:#fff; text-shadow:none; text-decoration:underline }
+}
 @media(hover:hover) and (pointer:fine) {
   #lyricRail button:not(#currentLine):hover { opacity:.68; filter:none }
 }

@@ -42,17 +42,70 @@ for(const btn of document.querySelectorAll("nav button")) btn.onclick = () => {
   $("planner").hidden = !["schedule","playlists"].includes(tab);
 };
 
+// Enhanced LRC uses <mm:ss.xx> for words. Preserve spaces so wrapping still
+// follows the original text, including when a timestamp splits a word.
+function splitCue(text,offset){
+  const parts=text.split(/(<\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?>)/g);
+  const tokens=[];
+  let at=null;
+  for(let i=0;i<parts.length;i++){
+    if(i%2){
+      const [m,s,ms=""]=parts[i].slice(1,-1).split(/[:.]/);
+      at=(+m*60 + +s)*1000 + Number(ms.padEnd(3,"0"))-offset;
+      continue;
+    }
+    for(const match of parts[i].matchAll(/\s+|\S+/gu)){
+      const word=match[0];
+      if(!word.trim()){
+        if(tokens.length) tokens.at(-1).space=" ";
+        continue;
+      }
+      tokens.push({word,at,space:"",weight:Math.sqrt(Array.from(word).length)});
+      at=null;
+    }
+  }
+  if(tokens.length) tokens.at(-1).space="";
+  return {tokens,end:at};
+}
+
+function timeWords(row,next){
+  const tokens=row.tokens;
+  let start=Math.max(row.at,tokens[0]?.at??row.at);
+  for(let i=0;i<tokens.length;){
+    // Interpolate only within a gap between known timestamps. Don't stretch
+    // an untimed final phrase across a long instrumental outro.
+    let j=i+1, weight=tokens[i].weight;
+    while(j<tokens.length && !(tokens[j].at!=null && tokens[j].at>start)){
+      weight+=tokens[j++].weight;
+    }
+    const limit=tokens[j]?.at ?? row.end;
+    const estimate=Math.max(1200,weight*320);
+    const gapEnd=next-start<=estimate*2?next:start+estimate;
+    const end=limit!=null && limit>start?Math.min(next,limit):gapEnd;
+    const step=Math.max(0,end-start)/weight;
+    for(;i<j;i++){
+      const token=tokens[i];
+      token.start=start;
+      start+=token.weight*step;
+      token.finish=start;
+    }
+  }
+}
+
 function parseLyrics(text){
   const rows=[];
   const offset=Number(text.match(/\[offset:([+-]?\d+)\]/i)?.[1]||0);
   for(const line of text.split(/\r?\n/)){
     const time=/\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\]/g;
-    const words=line.replace(time,"").trim();
+    const content=line.replace(time,"").trim();
     for(const [,m,s,ms] of line.matchAll(time)){
-      rows.push({at:(+m*60 + +s)*1000 + Number((ms||"").padEnd(3,"0"))-offset,words});
+      rows.push({at:(+m*60 + +s)*1000 + Number((ms||"").padEnd(3,"0"))-offset,
+        ...splitCue(content,offset)});
     }
   }
-  return rows.sort((a,b)=>a.at-b.at);
+  rows.sort((a,b)=>a.at-b.at);
+  rows.forEach((row,i)=>timeWords(row,rows[i+1]?.at??Infinity));
+  return rows;
 }
 // Keep the folder snapshot local to this browser and signed-in account.
 function lyricFiles(uid, files){
@@ -122,6 +175,21 @@ export function dashboard(api,uid) {
   const resizeLyrics=new ResizeObserver(()=>centerLine(true));
   resizeLyrics.observe(lines);
   resizeLyrics.observe(rail);
+  function paintWords(row,value){
+    // Drive the fill from the same clock as the scrubber, including pause
+    // and backwards seeks. Only the singing word needs a per-frame repaint.
+    for(const token of row.tokens){
+      const state=value<token.start?"waiting":value>=token.finish?"sung":"singing";
+      if(token.state!==state){
+        token.state=state;
+        token.node.className=state;
+      }
+      if(state==="singing"){
+        const progress=(value-token.start)/(token.finish-token.start);
+        token.node.style.setProperty("--fill",(progress*100).toFixed(2)+"%");
+      }
+    }
+  }
   function paintLyrics(value){
     if(!lyrics.length || !$("lyrics").open || lines.hidden) return;
     let low=0,high=lyrics.length;
@@ -130,6 +198,7 @@ export function dashboard(api,uid) {
       if(lyrics[middle].at<=value) low=middle+1;
       else high=middle;
     }
+    if(low) paintWords(lyrics[low-1],value);
     if(low-1===lyricIndex) return;
     const last=lyricIndex;
     if(last>=0) rail.children[last].removeAttribute("id");
@@ -145,7 +214,13 @@ export function dashboard(api,uid) {
     const nodes=document.createDocumentFragment();
     for(const row of lyrics){
       const button=document.createElement("button");
-      button.textContent=row.words||"· · ·";
+      if(!row.tokens.length) button.textContent="· · ·";
+      for(const token of row.tokens){
+        token.node=document.createElement("span");
+        token.node.textContent=token.word;
+        button.append(token.node);
+        if(token.space) button.append(token.space);
+      }
       button.dir="auto";
       button.tabIndex=-1;
       button.setAttribute("aria-label","Seek to "+seconds(Math.max(0,row.at))+" · "+button.textContent);
