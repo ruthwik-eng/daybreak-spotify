@@ -333,6 +333,27 @@ without starting audio. Use Install app or your browser's Add to Home Screen.
 - **Player**: play/pause, previous, next, seek and volume target Spotify
   Connect. **Play today's playlist** is a separate immediate command, even
   when scheduled alarms are off. It targets the laptop at 100% Spotify volume.
+- **Volume**: drag or use the arrow keys. The first change goes to Spotify
+  immediately. While waiting for confirmation, only the newest adjustment is
+  kept. The control targets the active device and does not change alarm volume.
+- **Player > Lyrics**: select a timed LRC file you have permission to use
+  (UTF-8, up to 256 KB, timestamps like `[01:23.45]`). The panel follows
+  the current track, pauses and seeks. It saves the file by track and account
+  in this browser only. Use Remove to clear it. No lyrics are fetched from
+  Spotify. Playback position is estimated between agent updates.
+- **Playlists**: the agent refreshes Spotify playlist names and cover URLs
+  every 15 minutes and on Refresh. Click a cover to open it in Spotify.
+  Choose **Use on...** and **Save week** to assign a playlist. Nothing edits
+  Spotify. The private Firestore library document only contains metadata.
+  For private and collaborative lists, run this once in the project folder,
+  approve the two read permissions with the same Spotify account, then tap
+  **Refresh**. This optional grant uses a separate ignored cache under
+  `.alarm-state`. It does not replace playback authorization.
+
+  ```powershell
+  .\.venv\Scripts\python.exe .\spotify_remote_agent.py --connect-playlists
+  ```
+
 - **Player > Devices**: open Spotify on each device with the same account,
   select **Refresh**, then **Switch** next to the target. Playback moves to
   one device, keeping its playing or paused state. The agent checks the target

@@ -54,6 +54,9 @@ async function test(){
       const beat=async()=>setDoc(health,{agentOnline:true,session:"browser",lastSeenAt:serverTimestamp(),
         computer:"TEST-LAPTOP",battery:84,pluggedIn:true,localTime:new Date().toISOString()});
       await beat();
+      await setDoc(doc(db,"automation/library"),{playlists:[
+        {name:"Sample playlist",id:"b".repeat(22),artwork:"https://i.scdn.co/image/test"},
+        {name:"No cover",id:"d".repeat(22),artwork:""}],message:"2 playlists from Spotify."});
       await setDoc(status,{session:"browser",updatedAt:serverTimestamp(),spotifyApiReady:true,
         spotifyRunning:true,deviceName:"Test laptop",activeDeviceId:"pc",
         devices:[{name:"Test laptop",type:"Computer",id:"pc"},{name:"Test phone",type:"Smartphone",id:"phone"}],
@@ -65,6 +68,8 @@ async function test(){
       page.on("pageerror",e=>errors.push(e.message));
       page.on("console",m=>{if(m.type()==="error" && !m.text().startsWith("Failed to load resource"))console.log(m.text().slice(0,150))});
       await page.route("**/*",routePage);
+      await page.route("https://i.scdn.co/image/test",route=>route.fulfill({
+        contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"/>'}));
       await page.goto(origin+"/");
       const text=sel=>page.locator(sel).innerText();
       const click=sel=>page.locator(sel).click();
@@ -127,6 +132,11 @@ async function test(){
       await page.locator("#time-friday").fill("06:12");
       await click("#on-monday");
       await tab("playlists");
+      await wait("#library","Sample playlist");
+      assert.equal(await page.locator("#library img").first().getAttribute("src"),"https://i.scdn.co/image/test");
+      await page.locator("#library select").first().selectOption("monday");
+      await wait("#uris small","Sample playlist");
+      assert.equal(await page.inputValue("#uri-monday"),"spotify:playlist:"+"b".repeat(22));
       await page.locator("#uri-monday").fill("invalid");
       await click("#save");
       await wait("#saved","Check Monday");
@@ -141,6 +151,10 @@ async function test(){
       await beat();
       await tab("player");
       await page.setViewportSize({width:390,height:844});
+      await click("#lyrics summary");
+      await page.locator("#lyricFile").setInputFiles({name:"timing.lrc",mimeType:"text/plain",
+        buffer:Buffer.from("[00:00.00]Test A\n[01:00.50]Test B\n[02:00.00]Test C")});
+      await wait("#currentLine","Test A");
       const slider=page.locator("#seek");
       await slider.evaluate(el=>el.scrollIntoView({block:"center"}));
       const box=await slider.boundingBox();
@@ -167,6 +181,7 @@ async function test(){
         await page.waitForFunction(x=>Math.abs(document.getElementById("seek").valueAsNumber/240000-x)<.04,fraction);
       }
       assert.equal((await seeks()).length,0,"no intermediate commands");
+      await wait("#currentLine","Test C");
       await finger("touchEnd");
       await wait("#receipt","Sent.");
       const sent=await seeks();
@@ -183,24 +198,57 @@ async function test(){
       await finger("touchStart",.25);
       await setDoc(status,{trackId:"c".repeat(22),trackName:"New track",progressMs:0,updatedAt:serverTimestamp()},{merge:true});
       await wait("#track","New track");
+      assert(await page.locator("#lines").isHidden());
       await finger("touchEnd");
       await page.waitForTimeout(250);
       assert(await slider.isEnabled(),"cancel must not start a second seek");
       assert.equal((await seeks()).length,1,"changed track must cancel drag");
       await setDoc(status,{trackId:"a".repeat(22),trackName:"Morning devotional",updatedAt:serverTimestamp()},{merge:true});
       await wait("#track","Morning devotional");
+      await wait("#currentLine","Test A");
+      await click("#removeLyrics");
+      await click("#lyrics summary");
+      const area=page.locator("#volumeArea");
+      await area.evaluate(el=>el.scrollIntoView({block:"center"}));
+      const v=await area.boundingBox();
+      const slide=(type,f)=>touch.send("Input.dispatchTouchEvent",{type,
+        touchPoints:f==null?[]:[{x:v.x+9+f*(v.width-18),y:v.y+v.height/2}]});
+      const volumeRequests=async()=>(await getDocs(collection(db,"commands"))).docs.filter(
+        d=>d.data().session==="browser" && d.data().action==="set_volume");
+      async function volumeRequest(n){
+        for(let i=0;i<40;i++){
+          const rows=await volumeRequests();
+          if(rows.length===n)return rows.find(row=>row.data().status==="sent");
+          await page.waitForTimeout(80);
+        }
+        throw Error("Volume command count should be "+n);
+      }
+      await slide("touchStart",.25);
+      const initial=await volumeRequest(1);
+      assert.equal(initial.data().deviceId,"pc");
+      for(const level of [.4,.55,.8])await slide("touchMove",level);
+      await wait("#level","80%");
+      await slide("touchEnd");
+      assert.equal((await volumeRequests()).length,1);
+      await setDoc(initial.ref,{status:"success",updatedAt:serverTimestamp(),message:"First"},{merge:true});
+      const last=await volumeRequest(2);
+      assert.equal(last.data().volumePercent,80);
+      await setDoc(last.ref,{status:"success",updatedAt:serverTimestamp(),message:"Final"},{merge:true});
+      await wait("#receipt","Final");
+      await setDoc(status,{volumePercent:80,updatedAt:serverTimestamp()},{merge:true});
+      await wait("#level","80%");
+      console.log("Playlist assignment, cover art, local timed lyrics and live volume passed.");
       await beat();
       console.log("Touch preview, release, stale status, cancellation, track change and tap highlights passed.");
       await click("#devicePicker summary");
       assert(await page.locator('[data-device-id="pc"]').isDisabled());
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"device picker overflow");
       await page.screenshot({path:path.join(root,".alarm-state","devices.png"),fullPage:true});
-      for(const action of ["refresh_devices","transfer","next","seek","set_volume","pause","previous","check"]){
+      for(const action of ["refresh_devices","transfer","next","seek","pause","previous","check"]){
         if(action==="transfer")await click('[data-device-id="phone"]');
         else if(action==="seek")await page.locator("#seek").press("ArrowRight");
         else{
           if(action==="check")await tab("health");
-          if(action==="set_volume")await page.locator("#volume").fill("56");
           await click('[data-action="'+action+'"]');
         }
         const message=action==="check"?"#healthReceipt":"#receipt";
@@ -210,7 +258,6 @@ async function test(){
         assert.equal(requests.length,1);
         const req=requests[0];
         assert.equal(req.data().action,action);
-        if(action==="set_volume")assert.equal(req.data().volumePercent,56);
         if(action==="seek")assert.equal(req.data().trackId,"a".repeat(22));
         if(action==="transfer"){
           assert.equal(req.data().deviceId,"phone");

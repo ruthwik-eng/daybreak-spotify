@@ -40,9 +40,34 @@ for(const btn of document.querySelectorAll("nav button")) btn.onclick = () => {
   $("planner").hidden = !["schedule","playlists"].includes(tab);
 };
 
-export function dashboard(api) {
+function parseLyrics(text){
+  const rows=[];
+  const offset=Number(text.match(/\[offset:([+-]?\d+)\]/i)?.[1]||0);
+  for(const line of text.split(/\r?\n/)){
+    const time=/\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\]/g;
+    const words=line.replace(time,"").trim();
+    for(const [,m,s,ms] of line.matchAll(time)){
+      rows.push({at:(+m*60 + +s)*1000 + Number((ms||"").padEnd(3,"0"))-offset,words});
+    }
+  }
+  return rows.sort((a,b)=>a.at-b.at);
+}
+function playlistCover(url){
+  const img=document.createElement("img");
+  img.alt="";
+  img.loading="lazy";
+  img.referrerPolicy="no-referrer";
+  img.onerror=()=>{img.onerror=null;img.src="./sunrise.svg"};
+  img.src=/^https:\/\/(?:[\w-]+\.)*(?:scdn\.co|spotifycdn\.com|spotifycdn\.net|spotify\.com)\//i.test(url)?url:"./sunrise.svg";
+  return img;
+}
+
+export function dashboard(api,uid) {
+  let lyrics=[], lyricIndex=-2, lyricKey="", library=new Map();
   let health = {}, player = {}, enabled, plan, applied, dirty=false, busy=false, saving=false;
-  let stateReady=false, switchBusy=false, volumeDirty=false, touched=0;
+  let stateReady=false, switchBusy=false, touched=0;
+  let queuedVolume=null, pendingVolume=null, volumePointer=null;
+  const volume=$("volume"), volumeArea=$("volumeArea");
   let revision=null, conflict=false, playerAt=0, lastCommand="", active=true;
   let switchError="", drag=null, pendingSeek=null, frame=0;
   const seek=$("seek"), seekArea=$("seekArea");
@@ -52,11 +77,103 @@ export function dashboard(api) {
     lastCommand=text;
     for (const id of ["receipt","healthReceipt"]) show(id,text,error);
   }
+  function paintLyrics(value){
+    if(!lyrics.length || !$("lyrics").open) return;
+    let low=0,high=lyrics.length;
+    while(low<high){
+      const middle=(low+high)>>1;
+      if(lyrics[middle].at<=value) low=middle+1;
+      else high=middle;
+    }
+    if(low-1===lyricIndex) return;
+    lyricIndex=low-1;
+    show("previousLine",lyrics[low-2]?.words||"");
+    show("currentLine",lyrics[low-1]?.words||"...");
+    show("nextLine",lyrics[low]?.words||"");
+  }
+  function loadLyrics(text){
+    lyrics=parseLyrics(text);
+    lyricIndex=-2;
+    $("lines").hidden=$("removeLyrics").hidden=!lyrics.length;
+    show("lyricsInfo",lyrics.length?"Timed lyrics from this device.":"Choose a timed .lrc file for this song. It stays on this device.");
+    paintLyrics(seek.valueAsNumber);
+  }
+  function setTrack(id){
+    const valid=/^[a-zA-Z0-9]{22}$/.test(id);
+    lyricKey=valid?"daybreak:lrc:"+uid+":"+id:"";
+    $("openTrack").hidden=$("lyricFile").disabled=!valid;
+    $("openTrack").href=valid?"https://open.spotify.com/track/"+id:"";
+    let text="";
+    try{if(valid) text=localStorage.getItem(lyricKey)||""}catch{}
+    loadLyrics(text);
+  }
+  $("lyrics").ontoggle=()=>paintLyrics(seek.valueAsNumber);
+  $("lyricFile").onchange=async event=>{
+    const key=lyricKey,file=event.target.files[0];
+    event.target.value="";
+    if(!key || !file) return;
+    if(file.size>262144) return show("lyricsInfo","Choose a file under 256 KB.",true);
+    let text;
+    try{text=await file.text()}catch{return show("lyricsInfo","Could not read the file.",true)}
+    if(!active || key!==lyricKey) return;
+    if(!parseLyrics(text).length) return show("lyricsInfo","No timed lines found. Use [mm:ss.xx] timestamps.",true);
+    loadLyrics(text);
+    try{localStorage.setItem(key,text)}catch{show("lyricsInfo","Storage unavailable. Lyrics loaded for this session only.")}
+  };
+  $("removeLyrics").onclick=()=>{
+    try{localStorage.removeItem(lyricKey)}catch{return show("lyricsInfo","Unable to remove saved lyrics.",true)}
+    loadLyrics("");
+  };
+  function previewDay(d){
+    const input=$("uri-"+d), row=input.parentElement;
+    row.querySelector("img")?.remove();
+    row.querySelector("small")?.remove();
+    const item=library.get(uri(input.value));
+    if(!item) return;
+    const name=document.createElement("small");
+    name.textContent=item.name;
+    row.querySelector("label").append(name);
+    row.prepend(playlistCover(item.artwork));
+  }
+  function renderLibrary(data){
+    const list=$("library");
+    list.replaceChildren();
+    library=new Map();
+    for(const item of data.playlists||[]){
+      if(!/^[a-zA-Z0-9]{22}$/.test(item.id)) continue;
+      const key="spotify:playlist:"+item.id;
+      library.set(key,item);
+      const card=document.createElement("article"),link=document.createElement("a");
+      link.href="https://open.spotify.com/playlist/"+item.id;
+      link.target="_blank";
+      link.rel="noopener noreferrer";
+      link.append(playlistCover(item.artwork),item.name);
+      const select=document.createElement("select");
+      select.setAttribute("aria-label","Assign "+item.name+" to a day");
+      select.add(new Option("Use on...",""));
+      for(const d of days) select.add(new Option(label(d),d));
+      select.onchange=()=>{
+        const d=select.value;
+        if(!d || !plan || saving) return;
+        select.value="";
+        const input=$("uri-"+d);
+        input.value=key;
+        input.dispatchEvent(new Event("input",{bubbles:true}));
+        show("libraryInfo",label(d)+": "+item.name+". Save week to apply.");
+      };
+      card.append(link,select);
+      list.append(card);
+    }
+    show("libraryInfo",data.message||"Waiting for the laptop to sync your playlists.");
+    for(const d of days) previewDay(d);
+    update();
+  }
   function paintSeek(position){
     const value=Math.max(0,Math.min(player.durationMs||0,Math.round(position)));
     if(seek.valueAsNumber!==value) seek.value=value;
     seek.style.setProperty("--progress",100*value/(player.durationMs||1)+"%");
     const elapsed=seconds(value);
+    paintLyrics(value);
     if($("elapsed").textContent!==elapsed) {
       show("elapsed",elapsed);
       seek.setAttribute("aria-valuetext",elapsed+" of "+seconds(player.durationMs||0));
@@ -121,8 +238,9 @@ export function dashboard(api) {
     show("nextDay","Enable a day in Alarms.");
   }
   function update() {
-    const up=online(), ready=up && player.spotifyApiReady && !busy &&
+    const up=online(), connected=up && player.spotifyApiReady &&
       player.session===health.session && !!playerAt && Date.now()-playerAt<45000;
+    const ready=connected && !busy;
     const device=!!player.activeDeviceId;
     show("online",up ? "Agent online" : "Agent offline");
     $("online").classList.toggle("good",up);
@@ -131,16 +249,17 @@ export function dashboard(api) {
     show("toggle",enabled ? "Schedule on":"Schedule off");
     for (const btn of document.querySelectorAll("[data-action]")) {
       const action=btn.dataset.action;
-      btn.disabled=!ready || (!["play_today","check","refresh_devices"].includes(action) && !device)
-        || (action==="set_volume" && !Number.isInteger(player.volumePercent));
+      btn.disabled=!ready || (!["play_today","check","refresh_devices","refresh_library"].includes(action) && !device);
     }
     for(const button of $("deviceList").children)
       button.disabled=!ready || button.dataset.deviceId===player.activeDeviceId;
-    $("volume").disabled=!ready || !device || !Number.isInteger(player.volumePercent);
+    volume.disabled=!connected || (busy && busy!=="set_volume") || !device || !Number.isInteger(player.volumePercent);
+    if(volume.disabled && (volumePointer!==null || queuedVolume!==null)) resetVolume();
     seek.disabled=!ready || !device || !player.durationMs || !player.trackId;
     if(seek.disabled && drag) cancelDrag();
     $("save").disabled=!dirty || saving || conflict || !navigator.onLine || !plan;
     $("reset").disabled=!plan || saving;
+    $("library").inert=!plan || saving;
     let warning = switchError || health.scheduleError || "";
     if(!warning && plan && !samePlan(plan,applied)) warning="Saved in Firebase. Waiting for Windows to confirm wake timers.";
     if(!warning && !up) warning="Laptop offline. Playback controls need an awake laptop. Schedule changes sync when it reconnects.";
@@ -160,13 +279,20 @@ export function dashboard(api) {
       $("on-"+d).checked=row.enabled;
       $("uri-"+d).value=row.playlist;
       $("uri-"+d).oninput();
+      previewDay(d);
     }
     $("fallback").checked=plan.fallback;
     $("late").value=plan.lateMinutes;
     dirty=conflict=false;
     update();
   }
-  $("planner").oninput=()=>{dirty=true;show("saved",conflict?"Schedule changed elsewhere. Discard edits to reload.":"Unsaved changes.",conflict);update()};
+  $("planner").oninput=event=>{
+    if($("library").contains(event.target)) return;
+    if(event.target.id.startsWith("uri-")) previewDay(event.target.id.slice(4));
+    dirty=true;
+    show("saved",conflict?"Schedule changed elsewhere. Discard edits to reload.":"Unsaved changes.",conflict);
+    update();
+  };
   $("reset").onclick=()=>{fill();show("saved","Edits discarded.")};
   $("save").onclick=async()=>{
     const next={days:{},lateMinutes:Number($("late").value),fallback:$("fallback").checked};
@@ -201,30 +327,96 @@ export function dashboard(api) {
       receipt(text,error);
       if(picking)show("deviceReceipt",text,error);
     };
-    busy=true;report("Sending to laptop...");update();
+    busy=action;
+    if(action!=="set_volume") report("Sending to laptop...");
+    update();
     try {
-      const result=await api.send(action,payload,health,report);
+      const result=await api.send(action,payload,health,action==="set_volume"?()=>{}:report);
       if(!active) return;
-      report(result.message,result.status!=="success");
+      if(action==="refresh_library") show("libraryInfo",result.message,result.status!=="success");
+      if(action!=="set_volume" || queuedVolume===null) report(result.message,result.status!=="success");
       if(action==="seek" && pendingSeek){
         if(result.status==="success"){
           pendingSeek.confirmedAt=result.updatedAt?.toMillis() ?? Date.now();
           if(playerAt>=pendingSeek.confirmedAt) pendingSeek=null;
         }else pendingSeek=null;
       }
-      if(action==="set_volume" && result.status==="success") volumeDirty=false;
+      if(action==="set_volume" && pendingVolume){
+        if(result.status==="success"){
+          pendingVolume.confirmedAt=result.updatedAt?.toMillis() ?? Date.now();
+          if(playerAt>=pendingVolume.confirmedAt) pendingVolume=null;
+        }else resetVolume();
+      }
     }catch(e){
       if(action==="seek") pendingSeek=null;
+      if(action==="set_volume") resetVolume();
+      if(action==="refresh_library") show("libraryInfo",e.message,true);
       if(active) report(e.message,true);
     }
-    finally{busy=false;if(active) update()}
+    finally{
+      busy=false;
+      if(active){
+        update();
+        if(queuedVolume!==null) flushVolume();
+      }
+    }
   }
   for(const btn of document.querySelectorAll("[data-action]")) btn.onclick=()=>{
     const action=btn.dataset.action;
     if(action==="play_today" && !confirm("Play today's playlist on the laptop at 100% Spotify volume?")) return;
-    send(action,action==="set_volume"?{volumePercent:Number($("volume").value)}:{});
+    if(action==="refresh_library") show("libraryInfo","Refreshing Spotify playlists...");
+    send(action);
   };
-  $("volume").oninput=()=>{volumeDirty=true;show("level",$("volume").value+"%")};
+  function paintVolume(value){
+    volume.value=value??0;
+    volume.style.setProperty("--progress",volume.value+"%");
+    show("level",value==null?"N/A":volume.value+"%");
+  }
+  function resetVolume(){
+    queuedVolume=pendingVolume=null;
+    if(volumePointer!==null && volumeArea.hasPointerCapture(volumePointer))
+      volumeArea.releasePointerCapture(volumePointer);
+    volumePointer=null;
+    paintVolume(player.volumePercent);
+  }
+  // One in flight, one latest value. Never replay intermediate slider positions.
+  function flushVolume(){
+    if(busy || queuedVolume===null) return;
+    if(volume.disabled || !online()) return resetVolume();
+    const value=queuedVolume;
+    queuedVolume=null;
+    pendingVolume={value};
+    send("set_volume",{volumePercent:value,deviceId:player.activeDeviceId});
+  }
+  function changeVolume(value){
+    if(volume.disabled || !online()) return;
+    paintVolume(value);
+    queuedVolume=value===(pendingVolume?.value??player.volumePercent)?null:value;
+    flushVolume();
+  }
+  function volumeAt(event){
+    const rect=volume.getBoundingClientRect();
+    const thumb=parseFloat(getComputedStyle(volume).getPropertyValue("--thumb")) || 0;
+    const ratio=(event.clientX-rect.left-thumb/2)/Math.max(1,rect.width-thumb);
+    changeVolume(Math.round(Math.min(1,Math.max(0,ratio))*100));
+  }
+  volumeArea.onpointerdown=event=>{
+    if(volume.disabled || !event.isPrimary || event.button!==0 || volumePointer!==null) return;
+    event.preventDefault();
+    volumePointer=event.pointerId;
+    volumeArea.setPointerCapture(volumePointer);
+    volumeAt(event);
+  };
+  volumeArea.onpointermove=event=>{if(volumePointer===event.pointerId) volumeAt(event)};
+  volumeArea.onpointerup=event=>{
+    if(volumePointer!==event.pointerId) return;
+    volumeAt(event);
+    volumePointer=null;
+  };
+  volumeArea.onlostpointercapture=volumeArea.onpointercancel=event=>{
+    if(volumePointer===event.pointerId) volumePointer=null;
+  };
+  volume.oninput=()=>changeVolume(volume.valueAsNumber);
   function commitSeek(position){
     if(seek.disabled || busy || !online()) return drawProgress();
     const positionMs=Math.max(0,Math.min(Math.round(position),player.durationMs-1));
@@ -294,11 +486,15 @@ export function dashboard(api) {
   return {
     stop(){
       active=false;
+      resetVolume();
+      $("library").replaceChildren();
+      loadLyrics("");
       playerTab.removeEventListener("click",drawProgress);
       clearInterval(timer);
       cancelAnimationFrame(frame);
       cancelDrag();
     },
+    library:renderLibrary,
     control(value){enabled=value;stateReady=true;update()},
     schedule(data){
       const next=data || applied;
@@ -320,13 +516,14 @@ export function dashboard(api) {
       update();
     },
     player(data){
+      if(player.trackId!==data.trackId) setTrack(data.trackId);
       const changed=data.activeDeviceId!==player.activeDeviceId;
       const newPlayback=changed || data.trackId!==player.trackId || data.session!==player.session;
       if(newPlayback) cancelDrag();
       const redraw=changed || data.deviceError!==player.deviceError ||
         JSON.stringify(data.devices)!==JSON.stringify(player.devices);
-      if(changed) {
-        volumeDirty=false;
+      if(changed || data.session!==player.session) {
+        resetVolume();
         if(!busy) show("deviceReceipt","");
       }
       player=data;
@@ -341,10 +538,8 @@ export function dashboard(api) {
       $("play").dataset.action=data.isPlaying?"pause":"resume";
       $("play").setAttribute("aria-label",data.isPlaying?"Pause":"Play");
       $("playIcon").setAttribute("d",data.isPlaying?"M5 4h5v16H5zm9 0h5v16h-5z":"M6 3v18l15-9z");
-      if(!volumeDirty) {
-        $("volume").value=data.volumePercent??0;
-        show("level",data.volumePercent==null?"N/A":data.volumePercent+"%");
-      }
+      if(playerAt>=pendingVolume?.confirmedAt) pendingVolume=null;
+      if(!pendingVolume && queuedVolume===null && volumePointer===null) paintVolume(data.volumePercent);
       seek.max=data.durationMs||1;
       seek.setAttribute("aria-valuetext",seconds(seek.valueAsNumber)+" of "+seconds(data.durationMs||0));
       show("duration",seconds(data.durationMs||0));

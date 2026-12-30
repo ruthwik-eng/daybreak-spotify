@@ -75,6 +75,23 @@ class CommandTests(unittest.TestCase):
         agent.execute_command(self.sp, "check", {})
         self.assertEqual([c[0] for c in self.sp.mock_calls], ["devices"])
 
+    def test_volume_targets_selected_device(self):
+        self.row.update(action="set_volume", volumePercent=0, deviceId="phone")
+        self.dispatch()
+        self.sp.volume.assert_called_once_with(0, device_id="phone")
+
+    def test_library_pages_missing_covers_and_scheduled(self):
+        a,b,c=("a"*22,"b"*22,"c"*22)
+        cover={"url":"https://i.scdn.co/image/test"}
+        self.sp.current_user_playlists.side_effect=[
+            {"items":[None,{"id":a,"name":"First","images":[cover]}],"next":"next"},
+            {"items":[{"id":b,"name":"Second","images":[]},{"id":a}]}]
+        self.sp.playlist.return_value={"id":c,"name":"Third","images":None}
+        data=agent.playlist_library(self.sp,{"days":{"day":{"playlist":"spotify:playlist:"+c}}})
+        self.assertEqual([i["id"] for i in data["playlists"]],[a,b,c])
+        self.assertEqual([i["artwork"] for i in data["playlists"]],[cover["url"],"",""])
+        self.sp.current_user_playlists.assert_called_with(limit=50,offset=2)
+
     @patch.object(agent.alarm, "_is_spotify_running", return_value=True)
     def test_devices_while_playing(self, running):
         pc = dict(id="pc", name="Laptop", type="Computer", is_active=True, volume_percent=47)

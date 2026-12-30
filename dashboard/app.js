@@ -204,10 +204,10 @@ async function start(){
             }).catch(e=>finish(null,e));
         })
       };
-      view=dashboard(api);
+      view=dashboard(api,user.uid);
       subscriptions.push(()=>view.stop(),()=>currentCancel?.());
       view.control(snap.data()?.enabled??true);
-      for(const [name,update] of [["agentHealth",view.status],["playerStatus",view.player],["schedule",view.schedule]]){
+      for(const [name,update] of [["agentHealth",view.status],["playerStatus",view.player],["schedule",view.schedule],["library",view.library]]){
         subscriptions.push(onSnapshot(setting(name),{includeMetadataChanges:true},row=>{
           if(row.metadata.hasPendingWrites || row.metadata.fromCache || token!==generation)return;
           update(row.data() ?? (name==="schedule"?null:{}));

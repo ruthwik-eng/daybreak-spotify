@@ -33,6 +33,7 @@ service cloud.firestore {
 
     match /automation/agentHealth { allow read: if isOwner(); }
     match /automation/playerStatus { allow read: if isOwner(); }
+    match /automation/library { allow read: if isOwner(); }
     match /alarmHistory/{id} { allow read: if isOwner(); }
 
     function validCommand(c) {
@@ -43,11 +44,12 @@ service cloud.firestore {
         && c.seenAt > request.time - duration.value(40, 's')
         && c.keys().hasOnly(['requestedAt','status','action','session','seenAt',
                              'volumePercent','positionMs','trackId','deviceId'])
-        && ((c.action in ['next','previous','resume','pause','play_today','check','refresh_devices']
+        && ((c.action in ['next','previous','resume','pause','play_today','check','refresh_devices','refresh_library']
              && c.size() == 5)
           || (c.action == 'transfer' && c.size() == 6 && c.deviceId is string
              && c.deviceId.size() > 0 && c.deviceId.size() <= 256)
-          || (c.action == 'set_volume' && c.size() == 6 && c.volumePercent is int
+          || (c.action == 'set_volume' && (c.size() == 6 || (c.size() == 7 &&
+             c.deviceId is string && c.deviceId.size() > 0 && c.deviceId.size() <= 256)) && c.volumePercent is int
              && c.volumePercent >= 0 && c.volumePercent <= 100)
           || (c.action == 'seek' && c.size() == 7 && c.positionMs is int
              && c.positionMs >= 0 && c.positionMs <= 86400000

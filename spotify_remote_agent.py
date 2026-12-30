@@ -6,6 +6,8 @@ import json
 import logging
 import os
 import queue
+import re
+import secrets
 import sys
 import threading
 import time
@@ -27,6 +29,9 @@ from scheduler import ONLINE_V2, default_schedule, sync_windows, validate_schedu
 from remote_sync import publish_events, push_notification
 
 PROJECT_DIR = Path(__file__).resolve().parent
+LIBRARY_CACHE = PROJECT_DIR / ".alarm-state" / "playlist-token.json"
+LIBRARY_SCOPES = "playlist-read-private playlist-read-collaborative"
+LIBRARY_REFRESH = threading.Event()
 FIREBASE_CONFIG_PATH = PROJECT_DIR / "firebase-control.json"
 LOG_PATH = PROJECT_DIR / "spotify_remote_agent.log"
 HEARTBEAT_SECONDS = 15
@@ -128,6 +133,77 @@ def create_spotify_client() -> spotipy.Spotify:
     return spotipy.Spotify(auth_manager=auth, requests_timeout=8, retries=0, status_retries=0)
 
 
+def library_client(*, interactive=False):
+    """Optional read-only grant. Never replace the alarm's working token."""
+    if not interactive and not LIBRARY_CACHE.is_file():
+        return None
+    config = alarm.load_config()
+    auth = SpotifyOAuth(client_id=config.client_id, client_secret=config.client_secret,
+                        redirect_uri=config.redirect_uri, scope=LIBRARY_SCOPES,
+                        state=secrets.token_urlsafe(32), cache_path=str(LIBRARY_CACHE),
+                        open_browser=interactive, requests_timeout=10)
+    if interactive:
+        LIBRARY_CACHE.parent.mkdir(exist_ok=True)
+        auth.get_access_token(as_dict=False, check_cache=False)
+    if not auth.get_cached_token():
+        raise RuntimeError("Playlist permission is missing.")
+    return spotipy.Spotify(auth_manager=auth, requests_timeout=8, retries=0, status_retries=0)
+
+
+def playlist_library(client, plan, *, full_access=False):
+    """List metadata only. Include scheduled playlists even if not followed."""
+    items = {}
+    size = 0
+    truncated = False
+    def add(row):
+        nonlocal size, truncated
+        if not isinstance(row, dict):
+            return
+        pid = row.get("id")
+        if not isinstance(pid, str) or not re.fullmatch("[A-Za-z0-9]{22}", pid) or pid in items:
+            return
+        images = row.get("images") or []
+        image = next((i.get("url") for i in images if i and i.get("url")), "")
+        item = {"id":pid, "name":str(row.get("name") or "Untitled playlist")[:256],
+                "artwork":image if len(image) <= 2048 else ""}
+        # Leave space for Firestore field names and document overhead.
+        size += len(json.dumps(item))
+        if size > 800000:
+            truncated = True
+            return
+        items[pid] = item
+
+    offset = 0
+    while not truncated:
+        try:
+            page = client.current_user_playlists(limit=50, offset=offset)
+        except SpotifyException as exc:
+            if full_access or exc.http_status != 403:
+                raise
+            break
+        rows = page.get("items") or []
+        for row in rows:
+            add(row)
+        if not rows or not page.get("next"):
+            break
+        offset += len(rows)
+    for day in plan["days"].values():
+        pid = day["playlist"].split(":")[-1]
+        if pid in items or truncated:
+            continue
+        try:
+            add(client.playlist(pid, fields="id,name,images"))
+        except SpotifyException as exc:
+            if exc.http_status not in (403,404):
+                raise
+    message = f"{len(items)} playlists from Spotify."
+    if truncated:
+        message += " Library too large to show all playlists."
+    if not full_access:
+        message += " For private and collaborative playlists, run the playlist sign-in on the laptop."
+    return {"playlists":list(items.values()), "message":message}
+
+
 def connect_devices(sp: spotipy.Spotify) -> list[dict[str, Any]]:
     """Only Spotify Connect targets that can accept a transfer."""
     targets = {}
@@ -164,6 +240,7 @@ def spotify_status(sp: spotipy.Spotify | None) -> dict[str, Any]:
 
     try:
         playback = sp.current_playback()
+        sampled = time.monotonic()
         result["spotifyApiReady"] = True
         try:
             devices = connect_devices(sp)
@@ -192,6 +269,8 @@ def spotify_status(sp: spotipy.Spotify | None) -> dict[str, Any]:
             result["durationMs"] = item.get("duration_ms") or 0
             result["progressMs"] = playback.get("progress_ms") or 0
             result["isPlaying"] = bool(playback.get("is_playing"))
+            if result["isPlaying"]:
+                result["progressMs"] += int((time.monotonic()-sampled)*1000)
             result["trackName"] = str(item.get("name") or "Nothing Playing")
             artists = item.get("artists") or []
             result["artistNames"] = ", ".join(
@@ -255,6 +334,9 @@ def switch_device(sp: spotipy.Spotify, device_id: str) -> str:
 
 
 def execute_command(sp: spotipy.Spotify, action: str, command: dict[str, Any]) -> str:
+    if action == "refresh_library":
+        LIBRARY_REFRESH.set()
+        return "Playlist refresh requested."
     if action == "transfer":
         return switch_device(sp, command.get("deviceId"))
     if action == "refresh_devices":
@@ -282,7 +364,13 @@ def execute_command(sp: spotipy.Spotify, action: str, command: dict[str, Any]) -
         volume = command.get("volumePercent")
         if type(volume) is not int or not 0 <= volume <= 100:
             raise ValueError("Invalid volume.")
-        sp.volume(volume)
+        target = command.get("deviceId")
+        if target is not None:
+            if not isinstance(target, str) or not 1 <= len(target) <= 256:
+                raise ValueError("Invalid device.")
+            sp.volume(volume, device_id=target)
+        else:
+            sp.volume(volume)  # Existing clients send only a percentage.
         return f"Spotify volume set to {volume}%."
     if action == "pause":
         sp.pause_playback()
@@ -496,6 +584,30 @@ def run():
                 LOGGER.exception("Display refresh failed.")
             refresh.wait(HEARTBEAT_SECONDS if sp else 30)
 
+    def sync_library():
+        library = collection.document("library")
+        while True:
+            LIBRARY_REFRESH.clear()
+            if sp is None:
+                LIBRARY_REFRESH.wait(5)
+                continue
+            delay = 900
+            try:
+                reader = library_client()
+                client = reader or create_status_client(sp)
+                data = playlist_library(client, current_plan(), full_access=reader is not None)
+                library.set({**data, "updatedAt":firestore.SERVER_TIMESTAMP}, retry=None, timeout=6)
+                LOGGER.info("Synced %d Spotify playlists.", len(data["playlists"]))
+            except Exception as exc:
+                LOGGER.warning("Playlist refresh failed: %s", type(exc).__name__)
+                delay = 300
+                try:
+                    library.set({"message":"Cannot refresh Spotify playlists. Check the laptop connection and playlist sign-in."},
+                                merge=True, retry=None, timeout=5)
+                except Exception:
+                    LOGGER.warning("Could not publish playlist sync status.")
+            LIBRARY_REFRESH.wait(delay)
+
     def sync():
         applied = None
         last_check = 0
@@ -532,6 +644,7 @@ def run():
         threading.Thread(target=worker, name=name, daemon=True).start()
     if live_v2:
         threading.Thread(target=sync, name="schedule", daemon=True).start()
+        threading.Thread(target=sync_library, name="library", daemon=True).start()
     last_cycle = 0
     cycles = 0
     try:
@@ -570,6 +683,11 @@ def run():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--connect-playlists"]:
+        clear_broken_proxies()
+        library_client(interactive=True)
+        print("Playlist access enabled. Click Refresh in Daybreak > Playlists.")
+        sys.exit(0)
     try:
         run()
     except KeyboardInterrupt:

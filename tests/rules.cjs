@@ -25,6 +25,14 @@ async function main(){
     const req = doc(owner,id);
     await assertFails(getDoc(doc(anon,health)));
     await assertFails(getDoc(doc(other,health)));
+    await assertFails(getDoc(doc(other,'automation/library')));
+    await assertSucceeds(getDoc(doc(owner,'automation/library')));
+    await assertFails(setDoc(doc(owner,'automation/library'),{playlists:[]}));
+    const volume={...command,action:'set_volume',volumePercent:0,deviceId:'phone'};
+    await assertFails(setDoc(req,{...volume,deviceId:''}));
+    await assertFails(setDoc(req,{...volume,volumePercent:101}));
+    await assertSucceeds(setDoc(doc(owner,'commands/'+crypto.randomUUID()),volume));
+    await assertSucceeds(setDoc(doc(owner,'commands/'+crypto.randomUUID()),{...command,action:'refresh_library'}));
     await assertFails(setDoc(doc(other,id),command));
     await assertFails(setDoc(doc(owner,health),{agentOnline:true}));
     await assertFails(setDoc(req,{...command, action:'set_volume',volumePercent:101}));

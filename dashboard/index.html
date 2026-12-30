@@ -87,7 +87,21 @@
             <button data-action="resume" id="play" class="primary" aria-label="Play" disabled><svg viewBox="0 0 24 24"><path id="playIcon" d="M6 3v18l15-9z"/></svg></button>
             <button data-action="next" aria-label="Next" title="Next" disabled><svg viewBox="0 0 24 24"><path d="M16 4h3v16h-3zM5 4v16l11-8z"/></svg></button>
           </div>
-          <div class="volume"><label for="volume">Volume</label><input id="volume" type="range" min="0" max="100" value="0" disabled><output id="level" for="volume">0%</output><button data-action="set_volume" disabled>Set</button></div>
+          <div class="volume">
+            <label for="volume">Volume</label>
+            <div id="volumeArea"><input id="volume" type="range" min="0" max="100" value="0" disabled></div>
+            <output id="level" for="volume">0%</output>
+          </div>
+          <details id="lyrics">
+            <summary>Lyrics</summary>
+            <div id="lines" hidden><p id="previousLine"></p><strong id="currentLine"></strong><p id="nextLine"></p></div>
+            <p class="note" id="lyricsInfo">Choose a timed .lrc file for this song. It stays on this device.</p>
+            <input id="lyricFile" type="file" accept=".lrc,text/plain" aria-label="Load timed lyrics" disabled>
+            <div class="line">
+              <button id="removeLyrics" hidden>Remove</button>
+              <a id="openTrack" target="_blank" rel="noopener noreferrer" hidden>Open in Spotify</a>
+            </div>
+          </details>
           <button class="full" data-action="play_today" disabled>Play today's playlist on laptop</button>
           <p class="note">Starts at 100% Spotify volume. Other controls use the active device.</p>
           <p id="receipt" role="status"></p>
@@ -103,8 +117,11 @@
           <p class="note">No sound if the schedule is off or cannot be verified.</p>
         </section>
         <section id="playlists" hidden>
+          <div class="line"><h2>Spotify library</h2><button id="refreshLibrary" data-action="refresh_library" disabled>Refresh</button></div>
+          <p class="note" id="libraryInfo" role="status">Waiting for the laptop to sync your playlists.</p>
+          <div id="library"></div>
           <h2>Daily playlists</h2>
-          <p>Paste a Spotify playlist link or URI. Your Spotify library stays unchanged.</p>
+          <p>Pick a day on a playlist above or paste a Spotify link below. Save week to apply.</p>
           <div id="uris"></div>
         </section>
         <div class="line save"><button id="reset">Discard edits</button><button class="primary" id="save" disabled>Save week</button></div>

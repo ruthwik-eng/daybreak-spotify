@@ -75,31 +75,31 @@ nav [aria-pressed=true] { background:#30483e; color:var(--green) }
 #deviceList [aria-current=true] { background:#18332a; color:var(--green); opacity:1; border-color:#34614a }
 #devicePicker p { margin:10px 14px 14px }
 #deviceReceipt:empty { display:none }
-#seekArea {
+#seekArea, #volumeArea {
   touch-action:none; -webkit-tap-highlight-color:transparent; cursor:pointer;
   user-select:none; -webkit-user-select:none; margin:10px 0 -4px
 }
-#seek {
+#seek, #volume {
   --thumb:18px;
   --track:linear-gradient(to right,var(--green) var(--progress,0%),#49615a var(--progress,0%));
   display:block; width:100%; height:44px; margin:0; padding:0; pointer-events:none;
   appearance:none; -webkit-appearance:none; background:transparent; border:0;
   border-radius:8px
 }
-#seek::-webkit-slider-runnable-track { height:6px; border-radius:6px; background:var(--track) }
-#seek::-moz-range-track { height:6px; border-radius:6px; background:var(--track) }
-#seek::-webkit-slider-thumb {
+:is(#seek,#volume)::-webkit-slider-runnable-track { height:6px; border-radius:6px; background:var(--track) }
+:is(#seek,#volume)::-moz-range-track { height:6px; border-radius:6px; background:var(--track) }
+:is(#seek,#volume)::-webkit-slider-thumb {
   -webkit-appearance:none; width:var(--thumb); height:var(--thumb); margin-top:-6px;
   border-radius:50%; background:var(--green); box-shadow:0 1px 4px #0005
 }
-#seek::-moz-range-thumb {
+:is(#seek,#volume)::-moz-range-thumb {
   width:var(--thumb); height:var(--thumb); border:none; border-radius:50%;
   background:var(--green); box-shadow:0 1px 4px #0005
 }
-#seekArea:active #seek:enabled::-webkit-slider-thumb { transform:scale(1.25); box-shadow:0 0 0 5px #92edb724 }
-#seekArea:active #seek:enabled::-moz-range-thumb { transform:scale(1.25); box-shadow:0 0 0 5px #92edb724 }
+:is(#seekArea,#volumeArea):active input:enabled::-webkit-slider-thumb { transform:scale(1.25); box-shadow:0 0 0 5px #92edb724 }
+:is(#seekArea,#volumeArea):active input:enabled::-moz-range-thumb { transform:scale(1.25); box-shadow:0 0 0 5px #92edb724 }
 @media (forced-colors:active) {
-  #seek { appearance:auto; -webkit-appearance:auto }
+  #seek, #volume { appearance:auto; -webkit-appearance:auto }
 }
 input[type=range] { cursor:pointer; height:24px }
 .times,.note,footer,small { font-size:13px; color:var(--muted) }
@@ -109,8 +109,25 @@ input[type=range] { cursor:pointer; height:24px }
 .transport #play { width:62px; height:62px }
 svg { width:25px; height:25px; fill:currentColor }
 .volume { font-size:14px; margin-bottom:18px }
-.volume input { flex:1; width:100% }
+#volumeArea { flex:1; min-width:0; margin:0 }
+.volume input { width:100% }
 .volume output { min-width:39px; text-align:right }
+#lyrics { margin-bottom:18px; text-align:left; padding:12px 16px; border:1px solid var(--line); border-radius:14px }
+#lyrics summary { cursor:pointer; color:var(--green); font-weight:600 }
+#lyricFile { width:100%; font-size:14px; margin-bottom:12px }
+#lyricFile::file-selector-button { border:0; border-radius:8px; background:#30483e; padding:10px; color:inherit }
+#lines { text-align:center; overflow-wrap:anywhere; margin:20px 0 }
+#lines p { min-height:1.5em; font-size:14px }
+#currentLine { display:block; font-size:20px; color:var(--green); margin:8px 0 }
+#openTrack, #library a { color:var(--green); font-size:14px }
+#library { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr)); gap:16px; max-height:500px; overflow:auto; margin-bottom:24px; padding:6px }
+#library article { padding:0 0 12px; min-width:0; display:flex; flex-direction:column; gap:8px }
+#library a { text-decoration:none; overflow-wrap:anywhere; flex:1 }
+#library img { display:block; width:100%; aspect-ratio:1; object-fit:contain; margin-bottom:8px }
+#library select { width:100%; padding-inline:5px; font-size:14px }
+#uris .row img { height:40px; width:40px; object-fit:contain }
+#uris .row label { overflow-wrap:anywhere }
+#uris .row small { display:block; color:var(--green) }
 .full { width:100% }
 .note { margin:8px 0 14px }
 [role=status] { color:var(--green); font-size:14px; overflow-wrap:anywhere; margin-top:12px }
